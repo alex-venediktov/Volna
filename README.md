@@ -210,7 +210,7 @@ irm https://raw.githubusercontent.com/alex-venediktov/Volna/main/install.ps1 | i
 | 5 реализация (итераций сколько нужно) | `/volna:implement [что доработать]` | expected |
 | 6 адвокат дьявола против решения | `/volna:advocate` | expected |
 | 7 оффлайн-снимок заказа | `/volna:fixtures` | optional |
-| 8 тесты по конвенциям | `/volna:unit-tests` | expected |
+| 8 тесты и трассировка | `/volna:unit-tests` | expected |
 | 9 пиксельная сверка человеком | `/volna:visual` | optional |
 | 10 опыт в вику и замечания к флоу — до коммита | `/volna:capture` | expected |
 | 11 доставка: коммит, задача-фикс, push, PR | `/volna:deliver` | required |

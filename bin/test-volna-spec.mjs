@@ -1,12 +1,14 @@
 /**
  * Проверка CLI спецификации задачи без файловой системы: файлы подаются объектом в памяти,
  * часы - фиксированной датой. Главное, что проверяется: check отказывает на дырах в покрытии
- * и структуре, freeze пишет метку red и хэши только на чистой спецификации, thaw требует причину.
+ * и структуре, freeze пишет метку red и хэши только на чистой спецификации, thaw требует причину,
+ * trace требует у must-кейса найденный тест, написанный до кода или с подтверждением after-code.
  *
  * Запуск: node bin/test-volna-spec.mjs
  */
 import { createHash } from "node:crypto";
 import { run } from "./volna-spec.mjs";
+import { parseSpec } from "../lib/spec.mjs";
 
 let failures = 0;
 function check(name, cond, detail = "") {
@@ -203,6 +205,100 @@ const FROZEN = spec({ red: "2026-11-28 18:30", frozen: [`bin/test-x.mjs ${sha(BO
   check("thaw с причиной дописывает в «Разморозка» строку с путём и причиной",
     thawSection(written).split("\n").some((l) => l.includes("bin/test-x.mjs") && l.includes(reason)),
     thawSection(written) || "(writeText не вызывался)");
+}
+
+// --- trace: связь кейса с тестом
+const TEST_A = "/repo/bin/test-a.mjs";
+const TEST_A_BODY = "check(\"имя один\", true);\ncheck(\"имя два\", true);\n";
+const FROZEN_A = [`bin/test-a.mjs ${sha(TEST_A_BODY)}`];
+const AC1 = `AC-${TASK}.1`;
+
+// Кейс со строками test: и необязательной строкой after-code:
+const tcLinked = (k, from, { prio = "must", level = "unit", tests = [], after = null } = {}) =>
+  [tc(k, from, { prio, level }), ...tests.map((t) => `  test: ${t}`),
+    ...(after == null ? [] : [`  after-code: ${after}`])].join("\n");
+
+// Связи кейса в виде [{path, name}] для сравнения
+const links = (c) => JSON.stringify((c?.tests ?? []).map((t) => ({ path: t.path, name: t.name })));
+
+{
+  const parsed = parseSpec(spec({ tcs: [tcLinked(1, AC1, { tests: ["bin/t.mjs · имя один", "bin/u.mjs · имя два"] })] }));
+  check("parseSpec: две строки test: кейса - две связи с путём и именем проверки (TC-261128-traceability-gate.1)",
+    links(parsed.cases[0]) === JSON.stringify([{ path: "bin/t.mjs", name: "имя один" }, { path: "bin/u.mjs", name: "имя два" }]),
+    links(parsed.cases[0]));
+}
+{
+  const r = await call(["check", TASK], { [SPEC]: spec() });
+  check("check: спецификация без строк test: проходит с кодом 0 (TC-261128-traceability-gate.2)", r.code === 0, `${r.code} ${r.text()}`);
+}
+{
+  const r = await call(["trace", TASK], { [TEST_A]: TEST_A_BODY, [SPEC]: spec({ red: "2026-11-28 18:30", frozen: FROZEN_A,
+    tcs: [tcLinked(1, AC1, { tests: ["bin/test-a.mjs · имя один"] }), tcLinked(2, AC1)] }) });
+  check("trace: must-кейс уровня unit без строки test: - отказ с кодом 1 (TC-261128-traceability-gate.3)", r.code === 1, `${r.code} ${r.text()}`);
+  check("trace: отказ называет кейс без строки test: (TC-261128-traceability-gate.3)", r.text().includes(`TC-${TASK}.2`), r.text());
+}
+{
+  const r = await call(["trace", TASK], { [TEST_A]: TEST_A_BODY, [SPEC]: spec({ red: "2026-11-28 18:30", frozen: FROZEN_A,
+    tcs: [tcLinked(1, AC1, { tests: ["bin/missing.mjs · имя один"] })] }) });
+  check("trace: строка test: на несуществующий файл - отказ с кодом 1 (TC-261128-traceability-gate.4)", r.code === 1, `${r.code} ${r.text()}`);
+  check("trace: отказ называет кейс и путь несуществующего файла (TC-261128-traceability-gate.4)",
+    r.text().includes(`TC-${TASK}.1`) && r.text().includes("bin/missing.mjs"), r.text());
+}
+{
+  const r = await call(["trace", TASK], { [TEST_A]: TEST_A_BODY, [SPEC]: spec({ red: "2026-11-28 18:30", frozen: FROZEN_A,
+    tcs: [tcLinked(1, AC1, { tests: ["bin/test-a.mjs · имя три"] })] }) });
+  check("trace: имя проверки не найдено в тексте файла - отказ с кодом 1 (TC-261128-traceability-gate.5)", r.code === 1, `${r.code} ${r.text()}`);
+  check("trace: отказ называет кейс и ненайденное имя проверки (TC-261128-traceability-gate.5)",
+    r.text().includes(`TC-${TASK}.1`) && r.text().includes("имя три"), r.text());
+}
+{
+  const r = await call(["trace", TASK], { [TEST_A]: TEST_A_BODY, [SPEC]: spec({
+    tcs: [tcLinked(1, AC1, { tests: ["bin/test-a.mjs · имя один"] })] }) });
+  check("trace: тест не заморожен и подтверждения after-code нет - отказ с кодом 1 (TC-261128-traceability-gate.6)", r.code === 1, `${r.code} ${r.text()}`);
+  check("trace: отказ называет кейс и слова «тест после кода» (TC-261128-traceability-gate.6)",
+    r.text().includes(`TC-${TASK}.1`) && r.text().includes("тест после кода"), r.text());
+}
+{
+  const text = spec({ tcs: [
+    tcLinked(1, AC1, { tests: ["bin/test-a.mjs · имя один"], after: "mutation условие инвертировано -> red" }),
+    tcLinked(2, AC1, { tests: ["bin/test-a.mjs · имя два"], after: "reason тест на уже существующее поведение" })] });
+  const parsed = parseSpec(text);
+  check("parseSpec: строки after-code: mutation и reason разбираются в вид и текст (TC-261128-traceability-gate.15)",
+    JSON.stringify(parsed.cases.map((c) => c.afterCode && { kind: c.afterCode.kind, text: c.afterCode.text })) ===
+      JSON.stringify([{ kind: "mutation", text: "условие инвертировано -> red" }, { kind: "reason", text: "тест на уже существующее поведение" }]),
+    JSON.stringify(parsed.cases.map((c) => c.afterCode)));
+  const r = await call(["trace", TASK], { [TEST_A]: TEST_A_BODY, [SPEC]: text });
+  check("trace: тест после кода с подтверждением mutation или reason - код 0 (TC-261128-traceability-gate.15)", r.code === 0, `${r.code} ${r.text()}`);
+}
+{
+  const r = await call(["trace", TASK], { [TEST_A]: TEST_A_BODY, [SPEC]: spec({ tcs: [
+    tcLinked(1, AC1, { tests: ["bin/test-a.mjs · имя один"], after: "guess что-то" }),
+    tcLinked(2, AC1, { tests: ["bin/test-a.mjs · имя два"], after: "reason" })] }) });
+  check("trace: after-code неизвестного вида или без текста - отказ с кодом 1 (TC-261128-traceability-gate.16)", r.code === 1, `${r.code} ${r.text()}`);
+  check("trace: отказ называет оба кейса с негодным after-code (TC-261128-traceability-gate.16)",
+    r.text().includes(`TC-${TASK}.1`) && r.text().includes(`TC-${TASK}.2`), r.text());
+}
+{
+  const r = await call(["trace", TASK], { [TEST_A]: TEST_A_BODY, [SPEC]: spec({ red: "2026-11-28 18:30", frozen: FROZEN_A, tcs: [
+    tcLinked(1, AC1, { tests: ["bin/test-a.mjs · имя один"] }),
+    tcLinked(2, AC1, { tests: ["bin/test-a.mjs · имя два"] })] }) });
+  check("trace: все must-кейсы связаны с замороженными файлами и имена найдены - код 0 (TC-261128-traceability-gate.7)", r.code === 0, `${r.code} ${r.text()}`);
+}
+{
+  const r = await call(["trace", TASK], { [TEST_A]: TEST_A_BODY, [SPEC]: spec({ red: "2026-11-28 18:30", frozen: FROZEN_A, tcs: [
+    tcLinked(1, AC1, { tests: ["bin/test-a.mjs · имя один"] }),
+    tcLinked(2, AC1, { prio: "should" }),
+    tcLinked(3, AC1, { level: "stand" })] }) });
+  check("trace: should-кейс без теста - предупреждение с кодом 2 (TC-261128-traceability-gate.8)", r.code === 2, `${r.code} ${r.text()}`);
+  check("trace: предупреждение называет should-кейс и не называет must-кейс уровня stand (TC-261128-traceability-gate.8)",
+    r.text().includes(`TC-${TASK}.2`) && !r.text().includes(`TC-${TASK}.3`), r.text());
+}
+{
+  const r = await call(["trace", TASK], { [TEST_A]: TEST_A_BODY, [SPEC]: spec({ red: "2026-11-28 18:30", frozen: FROZEN_A,
+    acs: [`- ${AC1} · первый`, `- AC-${TASK}.2 · без кейса`],
+    tcs: [tcLinked(1, AC1, { tests: ["bin/test-a.mjs · имя один"] })] }) });
+  check("trace: критерий без кейса - отказ с кодом 1, как у check (TC-261128-traceability-gate.9)", r.code === 1, `${r.code} ${r.text()}`);
+  check("trace: отказ называет критерий без кейса (TC-261128-traceability-gate.9)", r.text().includes(`AC-${TASK}.2`), r.text());
 }
 
 console.log(failures === 0 ? "\nВСЕ ПРОВЕРКИ ПРОЙДЕНЫ" : `\nПРОВАЛОВ: ${failures}`);

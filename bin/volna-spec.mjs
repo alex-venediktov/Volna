@@ -6,6 +6,7 @@
  * Использование:
  *   volna-spec init <задача>                          заготовка .volna/journal/specs/TASK-<задача>.spec.md
  *   volna-spec check <задача>                         критерии, кейсы, темы постановки
+ *   volna-spec trace <задача>                         связь кейс -> тест, тест после кода (references/trace.md)
  *   volna-spec freeze <задача> <файл>...              метка red и хэши тестовых файлов
  *   volna-spec thaw <задача> <файл> --reason <текст>  снять заморозку файла с причиной
  *
@@ -16,7 +17,7 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join, relative, isAbsolute, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findVolnaDir, specPath, fileHash, localStamp, safeTaskId } from "../hooks/lib/volna-state.mjs";
-import { parseSpec, checkSpec, specSkeleton, specFrozen, withFrozen, withThawLine } from "../lib/spec.mjs";
+import { parseSpec, checkSpec, traceSpec, specSkeleton, specFrozen, withFrozen, withThawLine } from "../lib/spec.mjs";
 
 /** Разбор аргументов: команда, слова и флаги вида --имя значение. */
 function parseArgs(argv) {
@@ -44,6 +45,7 @@ function relPath(root, p) {
 const USAGE = [
   "volna-spec init <задача>                          заготовка спецификации",
   "volna-spec check <задача>                         критерии, кейсы, темы постановки",
+  "volna-spec trace <задача>                         связь кейс -> тест, тест после кода",
   "volna-spec freeze <задача> <файл>...              метка red и хэши тестовых файлов",
   "volna-spec thaw <задача> <файл> --reason <текст>  снять заморозку файла с причиной",
 ];
@@ -61,7 +63,7 @@ export async function run(argv, deps = {}) {
 
   const { command, args, flags } = parseArgs(argv);
   if (!command || command === "help" || flags.help) { USAGE.forEach((l) => log(l)); return 0; }
-  if (!["init", "check", "freeze", "thaw"].includes(command)) { err(`неизвестная команда: ${command}`); return 3; }
+  if (!["init", "check", "trace", "freeze", "thaw"].includes(command)) { err(`неизвестная команда: ${command}`); return 3; }
 
   const task = args.shift();
   if (!task || !safeTaskId(task)) { err(`${command}: нужен id задачи`); return 3; }
@@ -89,6 +91,18 @@ export async function run(argv, deps = {}) {
       log(`${shown}: ошибок ${errors.length}, предупреждений ${findings.length - errors.length}`);
       if (errors.length) return 1;
       return findings.length ? 2 : 0;
+    }
+
+    if (command === "trace") {
+      const traced = traceSpec(parseSpec(text), task, {
+        frozen: specFrozen(text),
+        readFile: (rel) => readText(join(root, ...rel.split("/"))),
+      });
+      const terr = traced.filter((f) => f.level === "error");
+      for (const f of traced) log(`  ${f.code}  ${f.level === "error" ? "ошибка" : "предупреждение"}: ${f.msg}`);
+      log(`${shown}: трассировка - ошибок ${terr.length}, предупреждений ${traced.length - terr.length}`);
+      if (terr.length) return 1;
+      return traced.length ? 2 : 0;
     }
 
     if (command === "freeze") {

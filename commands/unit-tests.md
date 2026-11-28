@@ -1,5 +1,5 @@
 ---
-description: Этап 8/13 · тесты по конвенциям проекта (expected)
+description: Этап 8/13 · тесты по конвенциям проекта и трассировка кейсов спецификации (expected)
 argument-hint: [что покрыть или что упало]
 disable-model-invocation: true
 ---

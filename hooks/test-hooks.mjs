@@ -1115,6 +1115,7 @@ frozen:
   given: зеркальное изделие
   when: расчёт
   then: клапан есть
+  test: tests/a.test.mjs · export const a
 
 ## Разморозка
 `, "utf8");
@@ -1154,6 +1155,78 @@ frozen:
   rmSync(specFile, { force: true });
   const noSpec = edit("Edit", frozenFile);
   check("заморозка: задача без файла спецификации - гейт молчит на Edit", noSpec.out === "" && noSpec.code === 0, noSpec.out);
+
+  rmSync(specsDir, { recursive: true, force: true });
+  rmSync(join(sandbox, "tests"), { recursive: true, force: true });
+  write("implement");
+}
+
+// --- 13. Трассировка «кейс -> тест» в гейте commit ------------------------------
+{
+  const { createHash } = await import("node:crypto");
+  const sha = (text) => createHash("sha256").update(text, "utf8").digest("hex");
+  const specsDir = join(volnaDir, "journal", "specs");
+  const specFile = join(specsDir, "TASK-21571.spec.md");
+  const testFile = join(sandbox, "tests", "a.test.mjs");
+  const BODY = "check(\"клапан есть при зеркале\", true);\n";
+  const TOPICS = ["отказ зависимости", "повтор", "пустой вход", "объём", "конкурентность", "перезапуск",
+    "старые данные", "откат", "потребители"];
+  // Спецификация с одним must-кейсом уровня unit; testLine - строка test: кейса или null
+  const specText = (testLine) => `---
+task: 21571
+red: 2026-07-25 13:00
+frozen:
+  - "tests/a.test.mjs ${sha(BODY)}"
+---
+
+# 21571 - спецификация
+
+## Критерии
+
+- AC-21571.1 · клапан рисуется при зеркале
+
+## Кейсы
+
+- TC-21571.1 · from AC-21571.1 · must · unit
+  given: зеркальное изделие
+  when: расчёт
+  then: клапан есть
+${testLine ? `  test: ${testLine}\n` : ""}
+## Проверка постановки
+
+| тема | кейс или причина |
+|---|---|
+${TOPICS.map((t) => `| ${t} | TC-21571.1 |`).join("\n")}
+
+## Разморозка
+`;
+  const commit = () => run("gate.mjs", { cwd: sandbox, hook_event_name: "PreToolUse", tool_name: "Bash",
+    tool_input: { command: "git commit -m x" } });
+  const logged = "\n## implement · итерация 1 · 2026-07-25 13:00\n**что:** правка\n**сделано:** собрано\n";
+
+  mkdirSync(specsDir, { recursive: true });
+  mkdirSync(join(sandbox, "tests"), { recursive: true });
+  writeFileSync(testFile, BODY, "utf8");
+  write("implement", { sections: logged });
+
+  writeFileSync(specFile, specText(null), "utf8");
+  const broken = commit();
+  const db = decision(broken);
+  check("трассировка: commit при must-кейсе без теста - deny (TC-261128-traceability-gate.10)",
+    db.permissionDecision === "deny", broken.out || "(вывод hook пуст)");
+  check("трассировка: отказ commit называет volna-spec trace и id кейса (TC-261128-traceability-gate.10)",
+    (db.permissionDecisionReason || "").includes("volna-spec trace") && (db.permissionDecisionReason || "").includes("TC-21571.1"),
+    broken.out || "(вывод hook пуст)");
+
+  writeFileSync(specFile, specText("tests/a.test.mjs · клапан есть при зеркале"), "utf8");
+  const green = commit();
+  check("трассировка: commit при зелёной трассировке - гейт молчит (TC-261128-traceability-gate.11)",
+    green.out === "" && green.code === 0, `code=${green.code} out=${green.out}`);
+
+  rmSync(specFile, { force: true });
+  const noSpec = commit();
+  check("трассировка: commit задачи без файла спецификации - гейт молчит (TC-261128-traceability-gate.12)",
+    noSpec.out === "" && noSpec.code === 0, `code=${noSpec.code} out=${noSpec.out}`);
 
   rmSync(specsDir, { recursive: true, force: true });
   rmSync(join(sandbox, "tests"), { recursive: true, force: true });

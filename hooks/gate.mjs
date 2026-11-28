@@ -9,7 +9,8 @@
  *  - commit без записи журнала по текущему этапу (потом контекст не восстановить);
  *  - push вне этапа доставки deliver (по процессу пушить ещё нечего);
  *  - правку теста, замороженного после red (Write, Edit, MultiEdit), и commit, если такой тест
- *    изменён в обход - shell'ом: хэш разошёлся с записанным в спецификации задачи.
+ *    изменён в обход - shell'ом: хэш разошёлся с записанным в спецификации задачи;
+ *  - commit задачи со спецификацией, у которой трассировка «кейс -> тест» не зелёная.
  * Всё остальное - предупреждение в systemMessage, без блокировки: гейт, который срабатывает
  * зря, обходят руками, и тогда он бесполезен.
  *
@@ -20,7 +21,8 @@
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve, relative } from "node:path";
 import { readHookInput, loadActive, findVolnaDir, runQuietly, readProfile, hasTracker, stateKeyWarning,
-  readFrozen, fileHash } from "./lib/volna-state.mjs";
+  readFrozen, fileHash, specPath } from "./lib/volna-state.mjs";
+import { parseSpec, traceSpec, specFrozen } from "../lib/spec.mjs";
 
 // Правка файла инструментом - путь виден до записи, замороженный тест можно не пустить (hooks.json)
 const FILE_TOOLS = ["Write", "Edit", "MultiEdit"];
@@ -71,6 +73,15 @@ await runQuietly(async () => {
         `верни файл к замороженному виду либо спроси человека и запиши разморозку - volna-spec thaw ${task} <файл> --reason "<причина>",`,
         `затем снова volna-spec freeze ${task} <файл> и повтори коммит.`,
       ]);
+    }
+    const traced = traceErrors(active);
+    if (traced.length) {
+      return deny([
+        `Волна: трассировка задачи ${task} не зелёная - коммит ждёт связи каждого must-кейса с тестом.`,
+        ...traced.slice(0, 5).map((f) => `${f.code} ${f.msg};`),
+        traced.length > 5 ? `и ещё ${traced.length - 5}.` : "",
+        `Проверка: volna-spec trace ${task}; строки test: и after-code: - references/trace.md.`,
+      ].filter(Boolean));
     }
   }
 
@@ -136,6 +147,22 @@ function changedFrozen(active) {
       }
     })
     .map((e) => e.path);
+}
+
+/** Ошибки трассировки «кейс -> тест» спецификации активной задачи; спецификации нет - пусто (`references/trace.md`). */
+function traceErrors(active) {
+  const root = dirname(active.volnaDir);
+  let text;
+  try {
+    text = readFileSync(specPath(active.volnaDir, active.task), "utf8");
+  } catch {
+    return [];
+  }
+  const readFile = (rel) => {
+    try { return readFileSync(join(root, ...rel.split("/")), "utf8"); } catch { return null; }
+  };
+  return traceSpec(parseSpec(text), active.task, { frozen: specFrozen(text), readFile })
+    .filter((f) => f.level === "error");
 }
 
 /**

@@ -39,7 +39,7 @@ description: Ведение одной задачи (bug / story / task из т�
 | 5 | `implement` — гейт дерева, ветка, итерации правок | `/volna:implement` | expected | `stages/implement.md` |
 | 6 | `advocate` — адвокат дьявола против своего решения, по полному диффу | `/volna:advocate` | expected | `stages/advocate.md` |
 | 7 | `fixtures` — оффлайн-снимок заказа | `/volna:fixtures` | optional | `stages/fixtures.md` |
-| 8 | `unit-tests` — тесты по конвенциям | `/volna:unit-tests` | expected | `stages/unit-tests.md` |
+| 8 | `unit-tests` — тесты и трассировка кейсов | `/volna:unit-tests` | expected | `stages/unit-tests.md` |
 | 9 | `visual` — сверка результата: авто и/или человеком | `/volna:visual` | optional | `stages/visual.md` |
 | 10 | `capture` — обобщить опыт в `.volna/wiki/` **до** коммита | `/volna:capture` | expected | `stages/capture.md` |
 | 11 | `deliver` — доставка: коммит, задача-фикс в трекере, push, PR | `/volna:deliver` | required | `stages/deliver.md` |
