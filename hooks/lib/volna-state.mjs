@@ -99,6 +99,20 @@ export function hasTracker(profile) {
   return !(value === "нет" || value === "none");
 }
 
+/** Уровни строгости разработки по возрастанию: строка профиля «разработка», ключ журнала strictness (`references/strictness.md`). */
+export const STRICTNESS_LEVELS = ["свободная", "tests-first", "spec+tests-first"];
+
+/** Уровень строгости и источник: ключ strictness журнала, затем строка "разработка" профиля; level null - не назван. */
+export function strictnessOf(profile, fm) {
+  const own = String(fm?.strictness ?? "").trim().toLowerCase();
+  if (STRICTNESS_LEVELS.includes(own)) return { level: own, from: "task" };
+  const raw = String(profile?.["разработка"] ?? "").trim().toLowerCase();
+  if (!raw) return { level: null, from: "absent" };
+  if (isPlaceholder(raw)) return { level: null, from: "placeholder" };
+  if (STRICTNESS_LEVELS.includes(raw)) return { level: raw, from: "profile" };
+  return { level: null, from: "unknown" };
+}
+
 /** Ключи верхнего уровня, которые state.json вправе содержать. Всё прочее - опечатка. */
 export const STATE_KEYS = ["active", "updated", "muted", "phase", "blocked"];
 

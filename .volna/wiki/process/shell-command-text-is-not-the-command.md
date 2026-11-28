@@ -13,8 +13,8 @@ heredoc, причём кавычки и `<<` должны видеть друг 
 (`-C путь`).
 
 **источник:**
-- `hooks/gate.mjs:211` — `const sub = (name) => new RegExp(`
-- `hooks/gate.mjs:233` — `if (m) { pending.push(m[2]); out += "<<"; i += m[0].length - 1; continue; }`
+- `hooks/gate.mjs#classify` — `const sub = (name) => new RegExp(`
+- `hooks/gate.mjs#executablePart` — `if (m) { pending.push(m[2]); out += "<<"; i += m[0].length - 1; continue; }`
 - `hooks/test-hooks.mjs:691` — `"commit-tree": "git commit-tree abc123 -m \"проба\"",`
 
 **проверено:** 2026-11-28

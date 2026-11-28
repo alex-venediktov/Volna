@@ -10,7 +10,8 @@
  *  - push вне этапа доставки deliver (по процессу пушить ещё нечего);
  *  - правку теста, замороженного после red (Write, Edit, MultiEdit), и commit, если такой тест
  *    изменён в обход - shell'ом: хэш разошёлся с записанным в спецификации задачи;
- *  - commit задачи со спецификацией, у которой трассировка «кейс -> тест» не зелёная.
+ *  - commit задачи со спецификацией, у которой трассировка «кейс -> тест» не зелёная;
+ *  - commit задачи task|bug без спецификации при явной строгости tests-first и выше, понижение без причины.
  * Всё остальное - предупреждение в systemMessage, без блокировки: гейт, который срабатывает
  * зря, обходят руками, и тогда он бесполезен.
  *
@@ -18,10 +19,10 @@
  * неопознанные ключи state.json - о них предупреждаем без блокировки, потому что из-за них гейт
  * и не работает.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve, relative } from "node:path";
 import { readHookInput, loadActive, findVolnaDir, runQuietly, readProfile, hasTracker, stateKeyWarning,
-  readFrozen, fileHash, specPath } from "./lib/volna-state.mjs";
+  readFrozen, fileHash, specPath, strictnessOf, STRICTNESS_LEVELS, STAGES } from "./lib/volna-state.mjs";
 import { parseSpec, traceSpec, specFrozen, isAbsolutePlace } from "../lib/spec.mjs";
 
 // Правка файла инструментом - путь виден до записи, замороженный тест можно не пустить (hooks.json)
@@ -74,6 +75,8 @@ await runQuietly(async () => {
         `затем снова volna-spec freeze ${task} <файл> и повтори коммит.`,
       ]);
     }
+    const strict = strictnessDenial(active);
+    if (strict) return deny(strict);
     const traced = traceErrors(active);
     if (traced.length) {
       return deny([
@@ -147,6 +150,34 @@ function changedFrozen(active) {
       }
     })
     .map((e) => e.path);
+}
+
+/** Отказ по строгости задачи task|bug или null: понижение без причины, явный уровень без спецификации (`references/strictness.md`). */
+function strictnessDenial(active) {
+  const { fm, task } = active;
+  if (!["task", "bug"].includes(String(fm.type || "").trim().toLowerCase())) return null;
+  const profile = readProfile(active.volnaDir);
+  const { level, from } = strictnessOf(profile, fm);
+  if (!level) return null;
+  const rank = (l) => STRICTNESS_LEVELS.indexOf(l);
+  const named = strictnessOf(profile, {}).level;
+  const projectLevel = named || "spec+tests-first";
+  const reason = new RegExp(`\\*\\*строгость:\\*\\*\\s*${level.replace(/[+]/g, "\\+")}(?![\\w+-])`, "i");
+  if (from === "task" && rank(level) < rank(projectLevel) && !reason.test(active.logText || active.text || "")) {
+    return [
+      `Волна: строгость задачи ${task} понижена до «${level}» (${named ? `проект - «${named}»` : "проект уровня не назвал - считается spec+tests-first"}), а причины в журнале нет.`,
+      `Допиши в секцию этапа лога строку «**строгость:** ${level} - <причина>» и повтори коммит; понижение без причины - пропуск молча.`,
+      "Подробности - references/strictness.md.",
+    ];
+  }
+  if (rank(level) < rank("tests-first")) return null;
+  if (STAGES.indexOf(String(fm.stage || "").trim().toLowerCase()) < STAGES.indexOf("plan")) return null;
+  if (existsSync(specPath(active.volnaDir, task))) return null;
+  return [
+    `Волна: строгость задачи ${task} - «${level}» (${from === "task" ? "ключ strictness журнала" : "строка «разработка» профиля"}), а спецификации нет.`,
+    `Напиши её на spec: volna-spec init ${task}${level === "tests-first" ? " --tests-first" : ""}, затем volna-spec check ${task} (references/spec-red.md);`,
+    "либо понизь строгость задачи - strictness: свободная во frontmatter журнала и причина в логе (references/strictness.md).",
+  ];
 }
 
 /** Ошибки трассировки «кейс -> тест» спецификации активной задачи; спецификации нет - пусто (`references/trace.md`). */

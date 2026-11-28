@@ -20,7 +20,7 @@
 защита необратимого, а не сопровождение.
 
 **источник:**
-- `hooks/lib/volna-state.mjs:103` — `export const STATE_KEYS = ["active", "updated", "muted", "phase", "blocked"];`
+- `hooks/lib/volna-state.mjs#STATE_KEYS` — `export const STATE_KEYS = ["active", "updated", "muted", "phase", "blocked"];`
 
 **проверено:** 2026-09-13
 

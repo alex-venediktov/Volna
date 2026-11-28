@@ -8,7 +8,7 @@ import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { readProfile, hasTracker, isPlaceholder, parseFrontmatter, partOf, partsProgress, partsLine, stampAhead, aheadLabel, STAGES, stagePosition,
-  taskStatus, childIds, readNode, ancestry, childrenProgress, childrenLine, taskTree }
+  taskStatus, childIds, readNode, ancestry, childrenProgress, childrenLine, taskTree, strictnessOf, STRICTNESS_LEVELS }
   from "./lib/volna-state.mjs";
 
 const volnaRoot = process.argv[2] || process.cwd();
@@ -22,7 +22,7 @@ const journal = (stage, extra = {}) => `---
 task: 21571
 title: "Клапан не рисуется при зеркале"
 type: ${extra.type ?? "bug"}
-mode: ${extra.mode ?? "tracker"}
+${extra.strictness ? `strictness: ${extra.strictness}\n` : ""}mode: ${extra.mode ?? "tracker"}
 tracker: "http://tracker/_workitems/edit/21571"
 fix_task: ${extra.fix_task ?? ""}
 branch: bugfix/21571-klapan-mirror
@@ -1301,6 +1301,197 @@ ${TOPICS.map((t) => `| ${t} | TC-21571.1 |`).join("\n")}
 
   rmSync(specsDir, { recursive: true, force: true });
   rmSync(docsDir, { recursive: true, force: true });
+  write("implement");
+}
+
+// --- 15. Строгость разработки: строка профиля и понижение задачи ------------------
+{
+  const { createHash } = await import("node:crypto");
+  const sha = (text) => createHash("sha256").update(text, "utf8").digest("hex");
+  const S = "(TC-261128-strictness-profile-line";
+  const projectMd = join(volnaDir, "project.md");
+  const specsDir = join(volnaDir, "journal", "specs");
+  const specFile = join(specsDir, "TASK-21571.spec.md");
+  const testFile = join(sandbox, "tests", "a.test.mjs");
+  const BODY = "check(\"клапан есть при зеркале\", true);\n";
+  const TOPICS = ["отказ зависимости", "повтор", "пустой вход", "объём", "конкурентность", "перезапуск",
+    "старые данные", "откат", "потребители"];
+  const same = (r, level, from) => r?.level === level && r?.from === from;
+  // Профиль проекта: строка «разработка» или null - секция без неё
+  const profileWith = (line) => writeFileSync(projectMd,
+    `## Профиль\n\n- трекер: tfs\n${line == null ? "" : `- разработка: ${line}\n`}\n## Команды\n`, "utf8");
+  const commit = () => run("gate.mjs", { cwd: sandbox, hook_event_name: "PreToolUse", tool_name: "Bash",
+    tool_input: { command: "git commit -m x" } });
+  const logged = "\n## implement · итерация 1 · 2026-07-25 13:00\n**что:** правка\n**сделано:** собрано\n";
+  const reasonLine = "\n**строгость:** свободная - правка одной строки текста\n";
+  const silent = (r) => r.out === "" && r.code === 0;
+  const shown = (r) => r.out || "(вывод hook пуст)";
+
+  // TC-.1 - TC-.4: уровень и источник из профиля и frontmatter журнала
+  const r1 = strictnessOf({ "разработка": "spec+tests-first" }, {});
+  check(`строгость: строка профиля spec+tests-first без ключа журнала - уровень из профиля ${S}.1)`,
+    same(r1, "spec+tests-first", "profile") && STRICTNESS_LEVELS.includes(r1.level), JSON.stringify(r1));
+
+  const r2 = strictnessOf({ "разработка": "spec+tests-first" }, { strictness: "свободная" });
+  check(`строгость: ключ strictness журнала важнее профиля - уровень из задачи ${S}.2)`,
+    same(r2, "свободная", "task"), JSON.stringify(r2));
+
+  const r3p = strictnessOf({ "разработка": "<свободная|tests-first|spec+tests-first>" }, {});
+  check(`строгость: плейсхолдер строки - level null, from placeholder ${S}.3)`,
+    same(r3p, null, "placeholder"), JSON.stringify(r3p));
+  const r3u = strictnessOf({ "разработка": "tdd" }, {});
+  check(`строгость: неизвестное значение строки - level null, from unknown ${S}.3)`,
+    same(r3u, null, "unknown"), JSON.stringify(r3u));
+  const r3a = strictnessOf({}, {});
+  check(`строгость: строки нет - level null, from absent ${S}.3)`, same(r3a, null, "absent"), JSON.stringify(r3a));
+
+  mkdirSync(join(sandbox, "строгость", ".volna"), { recursive: true });
+  writeFileSync(join(sandbox, "строгость", ".volna", "project.md"),
+    "## Профиль\n\n- разработка: Tests-First\n\n## Команды\n", "utf8");
+  const r4 = strictnessOf(readProfile(join(sandbox, "строгость", ".volna")), { strictness: "lite" });
+  check(`строгость: регистр строки профиля не мешает, неизвестный ключ журнала не берётся ${S}.4)`,
+    same(r4, "tests-first", "profile"), JSON.stringify(r4));
+
+  // TC-.5, TC-.6: уровень из профиля, спецификации нет -> commit deny
+  rmSync(specsDir, { recursive: true, force: true });
+  profileWith("spec+tests-first");
+  write("implement", { sections: logged });
+  const g5 = commit();
+  const d5 = decision(g5);
+  const why5 = d5.permissionDecisionReason || "";
+  check(`строгость: профиль spec+tests-first, задача bug без спецификации - commit deny ${S}.5)`,
+    d5.permissionDecision === "deny", shown(g5));
+  check(`строгость: отказ называет уровень, volna-spec init и понижение через strictness ${S}.5)`,
+    why5.includes("spec+tests-first") && why5.includes("volna-spec init") && why5.includes("strictness"), shown(g5));
+
+  profileWith("tests-first");
+  write("implement", { type: "task", sections: logged });
+  const g6 = commit();
+  const d6 = decision(g6);
+  check(`строгость: профиль tests-first, задача task без спецификации - commit deny с уровнем в причине ${S}.6)`,
+    d6.permissionDecision === "deny" && (d6.permissionDecisionReason || "").includes("tests-first"), shown(g6));
+
+  // TC-.7: строка не задана или не распознана -> гейт молчит
+  write("implement", { sections: logged });
+  const variants7 = [
+    ["профиль без строки разработка", () => profileWith(null)],
+    ["нет project.md", () => rmSync(projectMd, { force: true })],
+    ["плейсхолдер строки", () => profileWith("<свободная|tests-first|spec+tests-first>")],
+    ["неизвестное значение tdd", () => profileWith("tdd")],
+    ["уровень свободная", () => profileWith("свободная")],
+  ];
+  for (const [name, setup] of variants7) {
+    setup();
+    const g = commit();
+    check(`строгость: ${name}, задача bug без спецификации - гейт молчит ${S}.7)`, silent(g),
+      `code=${g.code} out=${g.out}`);
+  }
+
+  // TC-.8: тип research или story, этап раньше plan -> гейт молчит
+  profileWith("spec+tests-first");
+  for (const type of ["research", "story"]) {
+    write("implement", { type, sections: logged });
+    const g = commit();
+    check(`строгость: профиль spec+tests-first, тип ${type} на implement без спецификации - гейт молчит ${S}.8)`,
+      silent(g), `code=${g.code} out=${g.out}`);
+  }
+  write("analyze", { done: ["intake"],
+    sections: "\n## analyze · итерация 1 · 2026-07-25 13:00\n**что:** разбор\n**сделано:** причина найдена\n" });
+  const g8 = commit();
+  check(`строгость: профиль spec+tests-first, задача bug на analyze без спецификации - гейт молчит ${S}.8)`,
+    silent(g8), `code=${g8.code} out=${g8.out}`);
+
+  // TC-.9: спецификация есть и трассировка зелёная -> гейт молчит
+  mkdirSync(specsDir, { recursive: true });
+  mkdirSync(join(sandbox, "tests"), { recursive: true });
+  writeFileSync(testFile, BODY, "utf8");
+  writeFileSync(specFile, `---
+task: 21571
+red: 2026-07-25 13:00
+frozen:
+  - "tests/a.test.mjs ${sha(BODY)}"
+---
+
+# 21571 - спецификация
+
+## Критерии
+
+- AC-21571.1 · клапан рисуется при зеркале
+
+## Кейсы
+
+- TC-21571.1 · from AC-21571.1 · must · unit
+  given: зеркальное изделие
+  when: расчёт
+  then: клапан есть
+  test: tests/a.test.mjs · клапан есть при зеркале
+
+## Проверка постановки
+
+| тема | кейс или причина |
+|---|---|
+${TOPICS.map((t) => `| ${t} | TC-21571.1 |`).join("\n")}
+
+## Разморозка
+`, "utf8");
+  write("implement", { sections: logged });
+  const g9 = commit();
+  check(`строгость: профиль spec+tests-first, спецификация с зелёной трассировкой - гейт молчит ${S}.9)`,
+    silent(g9), `code=${g9.code} out=${g9.out}`);
+  rmSync(specsDir, { recursive: true, force: true });
+  rmSync(join(sandbox, "tests"), { recursive: true, force: true });
+
+  // TC-.10 - TC-.12: понижение задачи требует строки причины в логе
+  write("implement", { strictness: "свободная", sections: logged });
+  const g10 = commit();
+  const d10 = decision(g10);
+  check(`строгость: понижение до свободная без строки причины - commit deny с названием строки ${S}.10)`,
+    d10.permissionDecision === "deny" && (d10.permissionDecisionReason || "").includes("**строгость:**"), shown(g10));
+
+  write("implement", { strictness: "свободная", sections: logged + reasonLine });
+  const g11 = commit();
+  check(`строгость: понижение до свободная со строкой причины в логе - гейт молчит ${S}.11)`,
+    silent(g11), `code=${g11.code} out=${g11.out}`);
+
+  profileWith(null);
+  write("implement", { strictness: "свободная", sections: logged });
+  const g12 = commit();
+  const d12 = decision(g12);
+  check(`строгость: профиль без строки, понижение до свободная без причины - commit deny с названием строки ${S}.12)`,
+    d12.permissionDecision === "deny" && (d12.permissionDecisionReason || "").includes("**строгость:**"), shown(g12));
+
+  // TC-.13: повышение причины не требует, но спецификация нужна
+  profileWith("свободная");
+  write("implement", { strictness: "spec+tests-first", sections: logged });
+  const g13 = commit();
+  const d13 = decision(g13);
+  const why13 = d13.permissionDecisionReason || "";
+  check(`строгость: повышение ключом журнала без спецификации - commit deny за спецификацию, о причине ни слова ${S}.13)`,
+    d13.permissionDecision === "deny" && why13.includes("volna-spec init") && !why13.includes("**строгость:**"), shown(g13));
+
+  // TC-.20 - TC-.22: находки ревью со стороны - тип story, регистр и уровень строки причины, регистр типа
+  profileWith("spec+tests-first");
+  write("intake", { type: "story", strictness: "свободная", done: [] });
+  const g20 = commit();
+  check(`строгость: story с понижением без причины на intake - гейт молчит ${S}.20)`, silent(g20),
+    `code=${g20.code} out=${g20.out}`);
+
+  write("implement", { strictness: "свободная", sections: logged + "\n**Строгость:** свободная - правка текста\n" });
+  const g21a = commit();
+  check(`строгость: строка причины с заглавной буквы засчитана ${S}.21)`, silent(g21a), `code=${g21a.code} out=${g21a.out}`);
+  write("implement", { strictness: "свободная", sections: logged + "\n**строгость:** tests-first - правка текста\n" });
+  const g21b = commit();
+  check(`строгость: строка причины с другим уровнем не засчитана - commit deny ${S}.21)`,
+    decision(g21b).permissionDecision === "deny", shown(g21b));
+
+  profileWith("tests-first");
+  write("implement", { type: "Bug", sections: logged });
+  const g22 = commit();
+  check(`строгость: тип Bug с заглавной, tests-first без спецификации - commit deny ${S}.22)`,
+    decision(g22).permissionDecision === "deny", shown(g22));
+
+  rmSync(projectMd, { force: true });
+  rmSync(join(sandbox, "строгость"), { recursive: true, force: true });
   write("implement");
 }
 

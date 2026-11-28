@@ -570,5 +570,63 @@ const hasLine = (text, code, ...parts) => text.split("\n").some((l) => l.include
     r.code === 1 && r.writes.length === 0, `${r.code} записей ${r.writes.length} ${r.text()}`);
 }
 
+// --- Строгость tests-first: урезанная спецификация без таблицы тем и записи решения
+// Спецификация с критерием и кейсом без раздела «Проверка постановки»; strict - строка strictness: во frontmatter
+const lean = (strict) => `---
+task: ${TASK}
+${strict ? "strictness: tests-first\n" : ""}red:
+frozen:
+---
+
+# ${TASK} - спецификация
+
+## Критерии
+
+- AC-${TASK}.1 · первый критерий
+
+## Кейсы
+
+${tc(1, `AC-${TASK}.1`)}
+
+## Разморозка
+`;
+{
+  const init = await call(["init", TASK, "--tests-first"], {});
+  const written = init.writes.at(-1)?.text ?? "";
+  const need = ["strictness: tests-first", "## Критерии", "## Кейсы", "## Разморозка"];
+  const deny = ["## Проверка постановки", "## Решения"].filter((s) => written.includes(s));
+  check("строгость: init --tests-first пишет strictness: tests-first, критерии, кейсы и разморозку без таблицы тем и решений (TC-261128-strictness-profile-line.14)",
+    init.code === 0 && written !== "" && need.every((s) => written.includes(s)) && deny.length === 0,
+    `нет: ${need.filter((s) => !written.includes(s)).join(", ")} | лишнее: ${deny.join(", ")} | ${init.code} ${init.text()}`);
+}
+{
+  const r = await call(["check", TASK], { [SPEC]: lean(true) });
+  check("строгость: check спецификации strictness: tests-first без таблицы тем - код 0, S101 нет (TC-261128-strictness-profile-line.15)",
+    r.code === 0 && !r.text().includes("S101"), `${r.code} ${r.text()}`);
+}
+{
+  const r = await call(["check", TASK], { [SPEC]: lean(false) });
+  check("строгость: та же спецификация без strictness: tests-first - код 2 и S101 как раньше (TC-261128-strictness-profile-line.16)",
+    r.code === 2 && r.text().includes("S101"), `${r.code} ${r.text()}`);
+}
+{
+  const init = await call(["init", TASK], {});
+  const written = init.writes.at(-1)?.text ?? "";
+  check("строгость: init без флага пишет прежнюю заготовку с таблицей тем и без strictness: (TC-261128-strictness-profile-line.17)",
+    init.code === 0 && written.includes("## Проверка постановки") && !written.includes("strictness:"),
+    written || `(writeText не вызывался) ${init.code}`);
+}
+// Флаг перед id, флаг со значением true и вместе с --doc (находка ревью со стороны)
+{
+  const before = await call(["init", "--tests-first", TASK], {});
+  const eq = await call(["init", TASK, "--tests-first=true"], {});
+  const both = await call(["init", TASK, "--tests-first", "--doc", "d.md"], {});
+  const ok = (r) => r.code === 0 && r.writes.length === 1 && r.writes[0].path.endsWith(`TASK-${TASK}.spec.md`)
+    && r.writes[0].text.includes("strictness: tests-first");
+  check("строгость: init --tests-first перед id и --tests-first=true пишут урезанную спецификацию задачи, вместе с --doc - отказ без записи (TC-261128-strictness-profile-line.23)",
+    ok(before) && ok(eq) && both.code === 1 && both.writes.length === 0,
+    `${before.code} ${before.writes.map((w) => w.path)} | ${eq.code} ${eq.writes.map((w) => w.path)} | ${both.code} ${both.writes.length}`);
+}
+
 console.log(failures === 0 ? "\nВСЕ ПРОВЕРКИ ПРОЙДЕНЫ" : `\nПРОВАЛОВ: ${failures}`);
 process.exit(failures === 0 ? 0 : 1);

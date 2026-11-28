@@ -4,7 +4,7 @@
  * и разморозка с причиной. Формат и шаг red - skills/volna-flow/references/spec-red.md.
  *
  * Использование:
- *   volna-spec init <задача> [--doc <путь>]           заготовка .volna/journal/specs/TASK-<задача>.spec.md
+ *   volna-spec init <задача> [--doc <путь> | --tests-first]  заготовка .volna/journal/specs/TASK-<задача>.spec.md (tests-first - без тем и решений)
  *   volna-spec check <задача>                         критерии, кейсы, темы постановки, записи решения, факты и каркас
  *   volna-spec trace <задача>                         связь кейс -> тест, тест после кода, факт-чек документа (references/trace.md)
  *   volna-spec freeze <задача> <файл>...              метка red и хэши тестовых файлов
@@ -43,7 +43,7 @@ function relPath(root, p) {
 }
 
 const USAGE = [
-  "volna-spec init <задача> [--doc <путь>]           заготовка спецификации (задачи-документа)",
+  "volna-spec init <задача> [--doc <путь> | --tests-first]  заготовка спецификации (задачи-документа; урезанная tests-first)",
   "volna-spec check <задача>                         критерии, кейсы, темы постановки, записи решения, факты и каркас",
   "volna-spec trace <задача>                         связь кейс -> тест, тест после кода, факт-чек документа",
   "volna-spec freeze <задача> <файл>...              метка red и хэши тестовых файлов",
@@ -65,6 +65,9 @@ export async function run(argv, deps = {}) {
   if (!command || command === "help" || flags.help) { USAGE.forEach((l) => log(l)); return 0; }
   if (!["init", "check", "trace", "freeze", "thaw"].includes(command)) { err(`неизвестная команда: ${command}`); return 3; }
 
+  // Флаг без значения забирает следующий аргумент себе - вернуть его в конец позиционных ("init --tests-first <задача>")
+  const tf = flags["tests-first"];
+  if (typeof tf === "string") { if (tf.toLowerCase() !== "true") args.push(tf); flags["tests-first"] = true; }
   const task = args.shift();
   if (!task || !safeTaskId(task)) { err(`${command}: нужен id задачи`); return 3; }
   const volnaDir = deps.volnaDir ?? findVolnaDir(deps.cwd ?? process.cwd());
@@ -79,8 +82,10 @@ export async function run(argv, deps = {}) {
       if (text != null) { err(`${shown} уже есть - не перезаписываю`); return 1; }
       if (flags.doc === true) { err("init: --doc без пути - ожидается --doc <путь к документу>"); return 1; }
       const doc = typeof flags.doc === "string" ? relPath(root, flags.doc) : "";
-      writeText(path, specSkeleton(task, { doc }));
-      log(`создан ${shown}: критерии, кейсы и таблицу тем заполнить, затем volna-spec check ${task}`);
+      const testsFirst = flags["tests-first"] === true;
+      if (testsFirst && doc) { err("init: --tests-first и --doc вместе не бывают - у задачи-документа red нет"); return 1; }
+      writeText(path, specSkeleton(task, { doc, testsFirst }));
+      log(`создан ${shown}: ${testsFirst ? "критерии и кейсы" : "критерии, кейсы и таблицу тем"} заполнить, затем volna-spec check ${task}`);
       return 0;
     }
     if (text == null) { err(`нет спецификации ${shown} - заготовка: volna-spec init ${task}`); return 3; }
