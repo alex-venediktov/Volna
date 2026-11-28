@@ -16,7 +16,7 @@
 
 **источник:**
 - `plugins/volna-craft/hooks/prose-core.mjs:27` — `const core = extractCore(readFileSync(skillPath, "utf8"));`
-- `hooks/test-hooks.mjs:1012` — `check("ядро прозы не длиннее 1 600 знаков: оно оплачивается в каждой сессии",`
+- `hooks/test-hooks.mjs:1050` — `check("ядро прозы не длиннее 1 600 знаков: оно оплачивается в каждой сессии",`
 
 **проверено:** 2026-10-25
 

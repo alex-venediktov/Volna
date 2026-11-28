@@ -51,6 +51,7 @@ await runQuietly(async () => {
         `Волна: в журнале задачи ${task} нет записи по этапу «${stage || "?"}».`,
         `Допиши секцию «## ${stage || "<этап>"} · итерация N · <дата>» в ${relJournal(active)}:`,
         "что / зачем / как / сделано / осталось - и повтори коммит.",
+        "Команда не выполнялась целиком, ни одна её часть: секцию допиши отдельным вызовом, коммит - следующим.",
         "Причина правила: после коммита контекст уходит, и восстановить «почему так» будет нечем.",
       ]);
     }
@@ -120,13 +121,54 @@ function norm(p) {
   return resolve(p).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 }
 
-/** Что именно делает команда: commit, push или ничего интересного. */
+/**
+ * Что именно делает команда: commit, push или ничего интересного. Смотрим только на исполняемую
+ * часть: тело heredoc и строки в кавычках - это текст, и «git commit» в записи журнала коммитом
+ * не является. Подкоманда сверяется целиком: `commit-tree` ветку не двигает.
+ */
 function classify(command) {
-  const c = command.toLowerCase();
+  const c = executablePart(command).toLowerCase();
   if (!/\bgit\b/.test(c)) return null;
-  if (/\bgit\s+(-[^\s]+\s+)*commit\b/.test(c)) return "commit";
-  if (/\bgit\s+(-[^\s]+\s+)*push\b/.test(c)) return "push";
+  const sub = (name) => new RegExp(`\\bgit\\s+(?:(?:-c|-C)\\s+\\S+\\s+|-\\S+\\s+)*${name}(?![\\w-])`, "i");
+  if (sub("commit").test(c)) return "commit";
+  if (sub("push").test(c)) return "push";
   return null;
+}
+
+/** Команда без тел heredoc и без содержимого строк в кавычках: один проход, кавычки и heredoc друг друга видят. */
+function executablePart(command) {
+  const s = String(command).replace(/\r\n/g, "\n");
+  let out = "";
+  let quote = null;
+  const pending = [];
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (quote) {
+      if (c === "\\" && quote === '"') { i++; continue; }
+      if (c === quote) { quote = null; out += c; }
+      continue;
+    }
+    if (c === "'" || c === '"') { quote = c; out += c; continue; }
+    if (c === "<" && s[i + 1] === "<" && s[i + 2] !== "<") {
+      const m = /^<<-?\s*(['"]?)([A-Za-z_][\w-]*)\1/.exec(s.slice(i));
+      if (m) { pending.push(m[2]); out += "<<"; i += m[0].length - 1; continue; }
+    }
+    if (c === "\n" && pending.length) {
+      // тела heredoc начинаются со следующей строки и кончаются строкой-ограничителем
+      let j = i + 1;
+      while (pending.length && j <= s.length) {
+        const end = s.indexOf("\n", j);
+        const line = s.slice(j, end < 0 ? s.length : end);
+        j = end < 0 ? s.length + 1 : end + 1;
+        if (line.replace(/^\t+/, "").trim() === pending[0]) pending.shift();
+      }
+      out += "\n";
+      i = j - 1;
+      continue;
+    }
+    out += c;
+  }
+  return out;
 }
 
 function isEmpty(v) {

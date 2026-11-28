@@ -5,7 +5,7 @@
  *
  * Запуск: node bin/test-volna-doc.mjs
  */
-import { run } from "./volna-doc.mjs";
+import { run, SKIP_DIRS } from "./volna-doc.mjs";
 import { lintDocs, stripCode, collectLinks, headingAnchors, normalize } from "../lib/doc-lint.mjs";
 
 let failures = 0;
@@ -113,6 +113,25 @@ check("чистый корпус даёт код 0", await run(["lint"], cliDeps
   exists: (p) => Object.keys(okFiles).includes(p.split("\\").join("/").replace("/repo/", "")),
 })) === 0);
 check("неизвестная команда - код 3", await run(["chto-to"], cliDeps()) === 3);
+
+// --root со значением через пробел читается так же, как --root=путь
+const seenRoots = [];
+const rootDeps = (argRoot) => cliDeps({ listFiles: (r) => { seenRoots.push(String(r).replace(/\\/g, "/")); return []; } });
+await run(["lint", "--root", "docs/porting"], rootDeps());
+await run(["lint", "--root=docs/porting"], rootDeps());
+check("--root путь через пробел равен --root=путь",
+  seenRoots.length === 2 && seenRoots[0] === seenRoots[1] && seenRoots[0].endsWith("docs/porting"), seenRoots.join(" | "));
+
+// Ссылка с %20 на существующий файл: путь раскодируется перед проверкой
+const spaced = [
+  { rel: "docs/A.md", text: "[оценка](Estimate%20v2.md)" },
+  { rel: "docs/Estimate v2.md", text: "# Оценка\n" },
+];
+const spacedFound = lintDocs({ files: spaced, resolve: (f, t) => normalize(f, t),
+  exists: (p) => spaced.some((f) => f.rel === p), readText: () => null });
+check("ссылка с %20 на существующий файл - не D001", !spacedFound.some((f) => f.code === "D001"),
+  spacedFound.map((f) => f.what).join(","));
+check("vendor/ в обход документации не входит", SKIP_DIRS.has("vendor"), [...SKIP_DIRS].join(","));
 
 console.log(failures ? `\nПРОВАЛОВ: ${failures}` : "\nВСЕ ПРОВЕРКИ ПРОЙДЕНЫ");
 process.exit(failures ? 1 : 0);

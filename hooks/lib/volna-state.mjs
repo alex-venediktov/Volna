@@ -188,7 +188,7 @@ export function parseFrontmatter(text) {
     pendingLists.delete(key);
     listKey = null;
     if (value.startsWith("[")) {
-      out[key] = value.replace(/^\[|\]$/g, "").split(",")
+      out[key] = splitInline(value.replace(/^\[|\]$/g, ""))
         .map((v) => stripQuotes(v.trim())).filter(Boolean);
     } else {
       out[key] = stripQuotes(value);
@@ -196,6 +196,21 @@ export function parseFrontmatter(text) {
   }
   // список так и не наполнился - значит это было пустое скалярное поле
   for (const key of pendingLists) out[key] = "";
+  return out;
+}
+
+/** Элементы inline-списка: запятая внутри кавычек пункт не делит (`parseFrontmatter`). */
+function splitInline(s) {
+  const out = [];
+  let cur = "";
+  let quote = null;
+  for (const c of s) {
+    if (quote) { if (c === quote) quote = null; cur += c; continue; }
+    if (c === '"' || c === "'") { quote = c; cur += c; continue; }
+    if (c === ",") { out.push(cur); cur = ""; continue; }
+    cur += c;
+  }
+  out.push(cur);
   return out;
 }
 

@@ -20,16 +20,19 @@ import { lintDocs, ERROR } from "../lib/doc-lint.mjs";
 import { formatFindings } from "../lib/wiki-lint.mjs";
 
 /** Каталоги, которые не относятся к документации проекта и только шумят в находках. */
-const SKIP_DIRS = new Set([".git", "node_modules", ".volna", "dist", "build"]);
+export const SKIP_DIRS = new Set([".git", "node_modules", ".volna", "dist", "build", "vendor"]);
 
 /** Разбор аргументов: команда, свободные слова и флаги вида --имя[=значение]. */
 function parseArgs(argv) {
   const args = [];
   const flags = {};
-  for (const a of argv) {
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
     if (a.startsWith("--")) {
       const [k, v] = a.slice(2).split("=");
-      flags[k] = v ?? true;
+      // --root ждёт значения и в форме «--root путь», остальные флаги - переключатели
+      if (v === undefined && k === "root" && argv[i + 1] !== undefined && !argv[i + 1].startsWith("--")) flags[k] = argv[++i];
+      else flags[k] = v ?? true;
     } else args.push(a);
   }
   return { command: args.shift(), args, flags };

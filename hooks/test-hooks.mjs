@@ -649,6 +649,16 @@ updated: 2026-07-30T11:00
     JSON.stringify(fm.open));
   check("пустой блочный список: тоже строка", fm.skipped === "", JSON.stringify(fm.skipped));
 
+  const quoted = parseFrontmatter([
+    "---",
+    "open: [\"вердикт на стенде: анкета, кабинет, привязка\", 'второй, с запятой', третий]",
+    "---",
+  ].join("\n"));
+  check("inline-список: запятая внутри кавычек не делит пункт",
+    Array.isArray(quoted.open) && quoted.open.length === 3 &&
+    quoted.open[0] === "вердикт на стенде: анкета, кабинет, привязка" && quoted.open[1] === "второй, с запятой",
+    JSON.stringify(quoted.open));
+
   const noBranch = journal("intake", { done: [] }).replace(
     "branch: bugfix/21571-klapan-mirror", "branch:");
   writeFileSync(join(volnaDir, "journal", "TASK-21571.md"), noBranch, "utf8");
@@ -673,6 +683,34 @@ updated: 2026-07-30T11:00
   const r = run("gate.mjs", { cwd: sandbox, hook_event_name: "PreToolUse", tool_name: "Write",
     tool_input: { file_path: "x.md" } });
   check("гейт молчит на не-Bash инструменте", r.out === "", r.out);
+
+  write("implement");   // этап без секции в логе: настоящий коммит гейт отклоняет
+  const quiet = {
+    "commit-tree": "git commit-tree abc123 -m \"проба\"",
+    "heredoc со словами коммита": "cat >> .volna/journal/logs/x.log.md <<EOF\nгейт сработал на git commit-tree\nEOF",
+    "строка в кавычках": "echo \"потом git commit -m правка\"",
+  };
+  for (const [name, cmd] of Object.entries(quiet)) {
+    const q = run("gate.mjs", { cwd: sandbox, hook_event_name: "PreToolUse", tool_name: "Bash",
+      tool_input: { command: cmd } });
+    check(`гейт молчит: ${name}`, q.out === "", q.out);
+  }
+  const withC = run("gate.mjs", { cwd: sandbox, hook_event_name: "PreToolUse", tool_name: "Bash",
+    tool_input: { command: "git -C . commit -m \"правка\"" } });
+  check("git -C путь commit гейт распознаёт", decision(withC).permissionDecision === "deny", withC.out);
+  const afterHeredoc = run("gate.mjs", { cwd: sandbox, hook_event_name: "PreToolUse", tool_name: "Bash",
+    tool_input: { command: "cat >> x.md <<'EOF'\nтекст\nEOF\ngit commit -m \"правка\"" } });
+  check("коммит после heredoc гейт распознаёт", decision(afterHeredoc).permissionDecision === "deny", afterHeredoc.out);
+  for (const [name, cmd] of Object.entries({
+    "апострофы внутри двойных кавычек": "echo \"don't\" \"won't\" && git commit -m \"правка\"",
+    "<< внутри строки": "echo \"a <<EOF b\"\ngit commit -m \"правка\"",
+  })) {
+    const g = run("gate.mjs", { cwd: sandbox, hook_event_name: "PreToolUse", tool_name: "Bash",
+      tool_input: { command: cmd } });
+    check(`коммит виден: ${name}`, decision(g).permissionDecision === "deny", g.out);
+  }
+  check("отказ гейта говорит, что команда не выполнялась",
+    /не выполнялась/.test(decision(afterHeredoc).permissionDecisionReason ?? ""), afterHeredoc.out);
 }
 
 // --- 9. Битый state.json и битый frontmatter не ломают hooks -------------------

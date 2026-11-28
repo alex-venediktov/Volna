@@ -5,8 +5,8 @@
  *
  * Запуск: node bin/test-volna-wiki.mjs
  */
-import { run, parseArgs, findRoot } from "./volna-wiki.mjs";
-import { parseYamlSubset, loadSchema, slug, field, parseAnchors, unparsedLocators, readRecords, verifyAnchor, decodeSource, isIndexFile, nodeOf, DEFAULTS } from "../lib/wiki.mjs";
+import { run, parseArgs, findRoot, repoBase } from "./volna-wiki.mjs";
+import { parseYamlSubset, loadSchema, slug, field, parseAnchors, unparsedLocators, readRecords, verifyAnchor, resolveReferencePath, decodeSource, isIndexFile, nodeOf, DEFAULTS } from "../lib/wiki.mjs";
 import { lint } from "../lib/wiki-lint.mjs";
 import { planIndexes, planRoute, planPlacement, axisName, keywords } from "../lib/wiki-index.mjs";
 import { parseLegacyIndex, planFlatten, planMigration, sectionForZone } from "../lib/wiki-migrate.mjs";
@@ -148,6 +148,34 @@ check("выдуманная цитата не найдена", v6.verdict === "�
 const v7 = verifyAnchor({ path: "Other/X.pas", line: 3, quote: "что угодно длинное" }, schema, fakeDeps());
 check("необъявленный корень назван", v7.verdict === "корень не объявлен", v7.verdict);
 check("cp1251 читается", decodeSource(Buffer.from([0xcf, 0xf0, 0xee, 0xe2])) === "Пров", decodeSource(Buffer.from([0xcf, 0xf0, 0xee, 0xe2])));
+check("UTF-16 LE с BOM читается", decodeSource(Buffer.from("﻿Пров", "utf16le")) === "Пров",
+  JSON.stringify(decodeSource(Buffer.from("﻿Пров", "utf16le"))));
+const be = Buffer.from("﻿Пров", "utf16le").swap16();
+check("UTF-16 BE с BOM читается", decodeSource(be) === "Пров", JSON.stringify(decodeSource(be)));
+
+// Цитата за окном drift: вставка выше по файлу уводит её дальше окна, а сама она цела
+const far = (lines) => fakeDeps({ readBuf: () => Buffer.from(lines.join("\n"), "utf8") });
+const tall = Array.from({ length: 120 }, (_, i) => `  filler ${i + 1}`);
+const tallOnce = [...tall]; tallOnce[89] = "  MLeftView:=KompDicke/50;";
+const vFar = verifyAnchor({ path: "Ref/Unit.pas", line: 3, quote: "MLeftView:=KompDicke/50;" }, schema, far(tallOnce));
+check("цитата за окном, единственная в файле - сдвиг", vFar.verdict === "сдвинулось" && vFar.line === 90,
+  `${vFar.verdict}:${vFar.line}`);
+const tallTwice = [...tallOnce]; tallTwice[109] = "  MLeftView:=KompDicke/50;";
+const vTwice = verifyAnchor({ path: "Ref/Unit.pas", line: 3, quote: "MLeftView:=KompDicke/50;" }, schema, far(tallTwice));
+check("цитата за окном в двух местах - не найдено со списком строк",
+  vTwice.verdict === "не найдено" && vTwice.candidates?.join(",") === "90,110", JSON.stringify(vTwice));
+
+// Многострочный элемент списка - так пишет шаблон init
+const multi = parseYamlSubset("reference_roots:\n  - root: \"../ref\"\n    prefix: \"ref/\"\n    drift_window: 30\n  - root: \".\"\n    prefix: \"\"\n");
+check("yaml: многострочный элемент списка читается со всеми ключами",
+  multi.reference_roots?.length === 2 && multi.reference_roots[0].prefix === "ref/" &&
+  multi.reference_roots[0].drift_window === 30 && multi.reference_roots[1].root === ".",
+  JSON.stringify(multi.reference_roots));
+const rootsFirstEmpty = { reference_roots: [{ root: ".", prefix: "" }, { root: "/ref", prefix: "ref/" }] };
+check("корень с пустым prefix - запасной, префиксный важнее",
+  resolveReferencePath(rootsFirstEmpty, "ref/a.pas")?.root === "/ref" &&
+  resolveReferencePath(rootsFirstEmpty, "src/a.mjs")?.root === ".",
+  JSON.stringify([resolveReferencePath(rootsFirstEmpty, "ref/a.pas"), resolveReferencePath(rootsFirstEmpty, "src/a.mjs")]));
 check("BOM снимается", decodeSource(Buffer.from([0xef, 0xbb, 0xbf, 0x41])) === "A");
 
 // --- указатели
@@ -387,6 +415,42 @@ const dClean = fakeDeps();
 dClean.log = (line) => cleanOut.push(String(line));
 await run(["verify", "--root", "/w/wiki"], dClean);
 check("verify молчит, когда все локаторы разобраны", !cleanOut.join(" ").includes("ЛОКАТОР НЕ РАЗОБРАН"), cleanOut.join(" | "));
+
+// Два якоря одного файла, переехавшие навстречу друг другу: каждый получает свою строку
+const SWAPPED = SOURCE.replace("  MLeftView:=KompDicke/50;", "@@").replace(
+  "  HLeftView:=220; //высота стекла на разрезе по умолчанию", "  MLeftView:=KompDicke/50;").replace(
+  "@@", "  HLeftView:=220; //высота стекла на разрезе по умолчанию");
+const dSwap = fakeDeps({ readBuf: () => Buffer.from(SWAPPED, "utf8") });
+await run(["verify", "--root", "/w/wiki", "--fix"], dSwap);
+const swapped = Object.values(dSwap.written)[0] ?? "";
+check("verify --fix: якоря, переехавшие навстречу, не меняются номерами",
+  swapped.includes("`Ref/Unit.pas:7` — `MLeftView:=KompDicke/50;`") &&
+  swapped.includes("`Ref/Unit.pas:3` — `HLeftView:=220;"), swapped.split("\n").filter((l) => l.includes("Unit.pas")).join(" | "));
+
+const REC_SPACE = REC.replaceAll("Ref/Unit.pas", "Ref/My Unit.pas");
+const dSpace = fakeDeps({ readBuf: () => Buffer.from(SWAPPED, "utf8"),
+  readFile: (p) => (String(p).replace(/\\/g, "/").endsWith("scale.md") ? REC_SPACE : fakeDeps().readFile(p)) });
+await run(["verify", "--root", "/w/wiki", "--fix"], dSpace);
+const spaceFixed = Object.values(dSpace.written)[0] ?? "";
+check("verify --fix правит якорь на файл с пробелом в имени",
+  spaceFixed.includes("`Ref/My Unit.pas:7` — `MLeftView:=KompDicke/50;`"),
+  spaceFixed.split("\n").filter((l) => l.includes("Unit.pas")).join(" | "));
+
+// Относительный корень считается от корня репозитория, а не от каталога запуска
+const SCHEMA_REL = SCHEMA.replace(/reference_roots:\n  - \{[^}]*\}\n/, "reference_roots:\n  - root: \".\"\n    prefix: \"Ref/\"\n");
+const readPaths = [];
+const dRel = fakeDeps({
+  cwd: "/w/.volna",
+  exists: (p) => { const n = String(p).replace(/\\/g, "/"); return n.endsWith("/w/.git") || (n.includes("/w/wiki") && !n.endsWith("/.git")); },
+  readFile: (p) => (String(p).replace(/\\/g, "/").endsWith("SCHEMA.md") ? SCHEMA_REL : fakeDeps().readFile(p)),
+  readBuf: (p) => { const n = String(p).replace(/\\/g, "/"); readPaths.push(n); if (n.endsWith("/w/Unit.pas")) return Buffer.from(SOURCE, "utf8"); throw new Error(n); },
+});
+check("база корней: каталог с .volna, даже если .git выше",
+  repoBase("D:/mono/sub/.volna/wiki", (p) => String(p).replace(/\\/g, "/").endsWith("D:/mono/.git"), "D:/x") === "D:/mono/sub",
+  repoBase("D:/mono/sub/.volna/wiki", () => false, "D:/x"));
+const relCode = await run(["verify", "--root", "/w/wiki"], dRel);
+check("verify из подкаталога: корень «.» - каталог с .git", relCode === 0 && readPaths[0]?.endsWith("/w/Unit.pas"),
+  `${relCode} ${readPaths[0]}`);
 
 // --- CLI: выключенная сверка называется вслух. «с якорями: 0» и чистый линт при пустых корнях
 // читаются как «всё в порядке», хотя K016 не выполнялся вовсе и локаторы живут непроверенными

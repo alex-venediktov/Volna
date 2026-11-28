@@ -358,6 +358,8 @@ check("незнакомый тип считается задачей", issueKind
 
 check("часы переводятся в запись длительности Jira", formatDuration(1.5) === "1h 30m");
 check("целые часы записываются без минут", formatDuration(8) === "8h");
+check("нулевой остаток записывается как 0m", (() => { try { return formatDuration(0) === "0m"; } catch { return false; } })());
+check("отрицательные часы - по-прежнему отказ", (() => { try { formatDuration(-1); return false; } catch { return true; } })());
 
 check("пауза берётся из Retry-After в секундах", retryAfterMs("30") === 30000);
 check("пустой Retry-After даёт разумную паузу по умолчанию", retryAfterMs("") === 10000);

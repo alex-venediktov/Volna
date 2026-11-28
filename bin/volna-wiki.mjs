@@ -21,7 +21,7 @@
  * Коды возврата: 0 чисто, 1 ошибки, 2 только предупреждения, 3 сбой инструмента.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DEFAULTS, isIndexFile, loadSchema, readRecords, unparsedLocators, verifyAnchor, walkFiles } from "../lib/wiki.mjs";
 import { lint, formatFindings, ERROR } from "../lib/wiki-lint.mjs";
@@ -89,6 +89,20 @@ export function parseArgs(argv) {
   return { command: positional[0], args: positional.slice(1), flags };
 }
 
+/** База относительных `reference_roots`: каталог с .volna над вики, иначе с .git, иначе каталог запуска. */
+export function repoBase(wikiRoot, exists, cwd) {
+  const parts = wikiRoot.replace(/\\/g, "/").split("/");
+  const at = parts.lastIndexOf(".volna");
+  if (at > 0) return parts.slice(0, at).join("/") || "/";
+  let dir = wikiRoot;
+  for (;;) {
+    if (exists(join(dir, ".git"))) return dir;
+    const up = dirname(dir);
+    if (up === dir) return cwd;
+    dir = up;
+  }
+}
+
 /** Поиск корня вики: явный флаг, затем привычные места рядом с рабочим каталогом. */
 export function findRoot(flags, cwd, exists) {
   if (flags.root) return resolve(cwd, flags.root);
@@ -132,6 +146,9 @@ export async function run(argv, deps = {}) {
   let files;
   try {
     schema = loadSchema(root, deps);
+    const base = repoBase(root, exists, cwd);
+    schema.reference_roots = (schema.reference_roots ?? []).map((r) =>
+      ({ ...r, root: isAbsolute(String(r.root ?? ".")) ? r.root : join(base, String(r.root ?? ".")) }));
     ({ records, files } = readRecords(root, deps, schema));
   } catch (e) {
     err(`не удалось прочитать вики: ${e.message}`);
@@ -263,7 +280,7 @@ export async function run(argv, deps = {}) {
         counts[v.verdict] = (counts[v.verdict] ?? 0) + 1;
         const at = `${r.rel}#${r.anchor}`;
         if (v.verdict === "сдвинулось") { moves.push({ r, a, to: v.line }); problems.push(`СДВИГ ${v.line - a.line > 0 ? "+" : ""}${v.line - a.line}  ${at}  ${a.path}:${a.line} -> :${v.line}`); }
-        else if (v.verdict === "не найдено") problems.push(`НЕ НАЙДЕНО  ${at}  ${a.path}:${a.line}\n    ожидалось: ${a.quote}\n    на строке: ${v.actual}`);
+        else if (v.verdict === "не найдено") problems.push(`НЕ НАЙДЕНО  ${at}  ${a.path}:${a.line}\n    ожидалось: ${a.quote}\n    на строке: ${v.actual}${v.candidates?.length ? `\n    цитата в файле на строках: ${v.candidates.join(", ")} - выбрать вручную` : ""}`);
         else if (v.verdict === "файла нет") problems.push(`НЕТ ФАЙЛА  ${at}  ${a.path}`);
         else if (v.verdict === "короткий фрагмент") problems.push(`КОРОТКИЙ ФРАГМЕНТ  ${at}  ${a.path}:${a.line} (${v.length} симв., строка целиком не совпала)`);
         else if (v.verdict === "корень не объявлен") problems.push(`КОРЕНЬ НЕ ОБЪЯВЛЕН  ${at}  ${a.path} - дописать reference_roots в SCHEMA.md`);
@@ -290,8 +307,17 @@ export async function run(argv, deps = {}) {
         byFile.get(m.r.path).push(m);
       }
       for (const [path, ms] of byFile) {
-        let text = readFile(path);
-        for (const m of ms) text = text.replace(`\`${m.a.path}:${m.a.line}\``, `\`${m.a.path}:${m.to}\``);
+        // один проход по исходному тексту: замена по очереди приняла бы уже переписанный номер за свой
+        const queue = new Map();
+        for (const m of ms) {
+          const key = `${m.a.path}:${m.a.line}`;
+          if (!queue.has(key)) queue.set(key, []);
+          queue.get(key).push(m.to);
+        }
+        const text = readFile(path).replace(/`([^`\n]+?):(\d+)`/g, (tok, p, n) => {
+          const to = queue.get(`${p}:${n}`)?.shift();
+          return to === undefined ? tok : `\`${p}:${to}\``;
+        });
         write(path, text);
       }
       log(`\nномера строк поправлены: ${moves.length}`);
