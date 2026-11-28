@@ -72,7 +72,7 @@ await runQuietly(async () => {
     }
 
     // Метку, ушедшую вперёд часов, ловит hook записи (stamp-guard.mjs) - здесь страховка на
-    // случай, когда журнал правили мимо Write/Edit: руками, скриптом, из другой сессии
+    // случай, когда журнал правили мимо инструментов сессии: руками, из другой сессии
     const ahead = stampAhead(active.logText) || stampAhead(active.text);
     if (ahead) {
       lines.push(`  метка «${ahead.stamp}» в журнале впереди часов на ${aheadLabel(ahead.minutes)}` +

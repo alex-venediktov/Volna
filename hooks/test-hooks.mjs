@@ -1008,14 +1008,32 @@ open: []
   writeFileSync(alienFile, future, "utf8");
   const alien = guard({ tool_input: { file_path: alienFile } });
   check("запись не в журнал: hook молчит", alien.out === "" && alien.code === 0, alien.out);
-  const bash = guard({ tool_name: "Bash", tool_input: { command: "git status" } });
-  check("чужой инструмент: hook молчит", bash.out === "", bash.out);
+  const read = guard({ tool_name: "Read", tool_input: { file_path: journalFile } });
+  check("инструмент без записи: hook молчит", read.out === "", read.out);
+
+  // Секция дописана heredoc'ом: в команде пути журнала нет, а метка в журнале активной задачи ушла
+  const heredoc = { command: "cat >> \"$LOG\" <<'EOF'\n## implement\nEOF" };
+  const bash = ctx(guard({ tool_name: "Bash", tool_input: heredoc }));
+  check("запись через Bash: ушедшая метка журнала активной задачи названа в том же ходе",
+    bash.includes("2099-01-01 10:00") && bash.includes("впереди часов"), bash);
+  const ps = ctx(guard({ tool_name: "PowerShell", tool_input: { command: "Add-Content $log 'x'" } }));
+  check("запись через PowerShell: ушедшая метка названа наравне с Bash", ps.includes("2099-01-01 10:00"), ps);
 
   write("implement", { muted: true, sections: future });
   check("сопровождение заглушено: hook молчит", guard().out === "", guard().out);
+  const mutedBash = guard({ tool_name: "Bash", tool_input: heredoc });
+  check("сопровождение заглушено: после Bash hook тоже молчит", mutedBash.out === "", mutedBash.out);
 
   write("implement");
   check("метка в прошлом: hook молчит", guard().out === "", guard().out);
+  const calm = guard({ tool_name: "Bash", tool_input: { command: "git status" } });
+  check("Bash при журнале без ушедших меток: hook молчит", calm.out === "" && calm.code === 0, calm.out);
+
+  // Нет активной задачи: shell-команда не повод искать журнал
+  writeFileSync(join(volnaDir, "state.json"), JSON.stringify({ active: "", updated: "2026-07-25T12:30" }), "utf8");
+  const idle = guard({ tool_name: "Bash", tool_input: heredoc });
+  check("Bash без активной задачи: hook молчит", idle.out === "" && idle.code === 0, idle.out);
+  write("implement");
 
   const now = new Date(2026, 8, 22, 15, 50);
   check("допуск в минуту: метка следующей минуты находкой не считается",
