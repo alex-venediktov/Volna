@@ -387,5 +387,188 @@ const withDecisions = (text, lines) => text.replace("## Разморозка", `
     r.code === 2 && r.text().includes("ошибок 0"), `${r.code} ${r.text()}`);
 }
 
+// --- Документ: реестр фактов, каркас и факт-чек задачи-документа (строка doc: спецификации)
+const F = (k) => `F-${TASK}.${k}`;
+const N = (k) => `N-${TASK}.${k}`;
+const DOC = "/repo/docs/x.md";
+const SRC = "/repo/docs/src.md";
+const SRC_BODY = "Вступление. Первая цитата источника. Вторая цитата источника.\n";
+
+// Запись факта: заголовок и строка source: с отступом; source null - строки нет, quote null - только место
+const fact = (k, text, { place = "docs/src.md", quote = k === 2 ? "Вторая цитата источника" : "Первая цитата источника",
+  source = true, id = F(k) } = {}) =>
+  [`- ${id} · ${text}`, source ? `  source: ${place}${quote == null ? "" : ` · ${quote}`}` : null].filter(Boolean).join("\n");
+
+// Узел каркаса: заголовок и строки thesis: и facts: с отступом, null - строки нет
+const node = (k, title, { thesis = "тезис узла", facts = [F(k)], id = N(k) } = {}) =>
+  [`- ${id} · ${title}`, thesis == null ? null : `  thesis: ${thesis}`,
+    facts == null ? null : `  facts: ${facts.length ? facts.join(", ") : "нет"}`].filter(Boolean).join("\n");
+
+// Спецификация-документ: строка doc: во frontmatter, разделы «Факты» и «Каркас» перед «Разморозка»
+function docSpec({ doc = "docs/x.md", facts = [fact(1, "первый факт"), fact(2, "второй факт")],
+  nodes = [node(1, "первый узел"), node(2, "второй узел")], factsSection = true, frameSection = true } = {}) {
+  const base = spec({ tcs: [tc(1, AC1, { level: "stand" })] });
+  const sections = [factsSection ? `## Факты\n\n${facts.join("\n")}\n\n` : "",
+    frameSection ? `## Каркас\n\n${nodes.join("\n")}\n\n` : ""].join("");
+  return base.replace(`task: ${TASK}\n`, `task: ${TASK}\ndoc: ${doc}\n`).replace("## Разморозка", `${sections}## Разморозка`);
+}
+
+// Документ: узел - метка id и абзац с названными фактами
+const docText = (parts) => parts.map(([n, facts]) => `<!-- ${n} -->\n## Раздел\n\nТекст раздела: ${facts.join(", ")}.\n`).join("\n");
+const DOC_OK = docText([[N(1), [F(1)]], [N(2), [F(2)]]]);
+
+// Строки вывода с кодом находки и всеми подстроками
+const hasLine = (text, code, ...parts) => text.split("\n").some((l) => l.includes(code) && parts.every((p) => l.includes(p)));
+
+{
+  const parsed = parseSpec(docSpec());
+  const facts = JSON.stringify((parsed.facts || []).map((f) => ({ id: f.id, text: f.text, place: f.source?.place, quote: f.source?.quote })));
+  const nodes = JSON.stringify((parsed.nodes || []).map((n) => ({ id: n.id, title: n.title, thesis: n.thesis, facts: n.facts })));
+  check("документ: parseSpec разбирает doc:, факты с местом и цитатой и узел с тезисом и списком фактов (TC-261128-doc-task-flow.1)",
+    parsed.fm.doc === "docs/x.md" &&
+      facts === JSON.stringify([{ id: F(1), text: "первый факт", place: "docs/src.md", quote: "Первая цитата источника" },
+        { id: F(2), text: "второй факт", place: "docs/src.md", quote: "Вторая цитата источника" }]) &&
+      JSON.stringify((parsed.nodes || []).map((n) => n.id)) === JSON.stringify([N(1), N(2)]) &&
+      parsed.nodes[0].title === "первый узел" && parsed.nodes[0].thesis === "тезис узла" &&
+      JSON.stringify(parsed.nodes[0].facts) === JSON.stringify([F(1)]),
+    `doc=${parsed.fm.doc} facts=${facts} nodes=${nodes}`);
+  const two = parseSpec(docSpec({ nodes: [node(1, "узел", { facts: [F(1), F(2)] })] }));
+  check("документ: узел со строкой facts: на два факта - список из двух id (TC-261128-doc-task-flow.1)",
+    JSON.stringify(two.nodes?.[0]?.facts) === JSON.stringify([F(1), F(2)]), JSON.stringify(two.nodes));
+}
+{
+  const text = spec({ red: "2026-11-28 18:30", frozen: FROZEN_A, tcs: [tcLinked(1, AC1, { tests: ["bin/test-a.mjs · имя один"] })] });
+  const c = await call(["check", TASK], { [TEST_A]: TEST_A_BODY, [SPEC]: text });
+  const t = await call(["trace", TASK], { [TEST_A]: TEST_A_BODY, [SPEC]: text });
+  check("документ: спецификация без doc:, «Фактов» и «Каркаса» - check и trace с кодом 0 (TC-261128-doc-task-flow.2)",
+    c.code === 0 && t.code === 0, `check ${c.code} ${c.text()} | trace ${t.code} ${t.text()}`);
+}
+{
+  const r = await call(["check", TASK], { [SPEC]: docSpec({ facts: [fact(1, "без источника", { source: false }),
+    fact(2, "без цитаты", { quote: null })] }) });
+  check("документ: факт без source: и факт без цитаты - check отказывает с кодом 1 (TC-261128-doc-task-flow.3)", r.code === 1, `${r.code} ${r.text()}`);
+  check("документ: S008 называет оба факта (TC-261128-doc-task-flow.3)",
+    hasLine(r.text(), "S008", F(1)) && hasLine(r.text(), "S008", F(2)), r.text());
+}
+{
+  const r = await call(["check", TASK], { [SPEC]: docSpec({ nodes: [
+    node(1, "без тезиса", { thesis: null, facts: [F(1)] }),
+    node(2, "без фактов", { facts: null }),
+    node(3, "чужой факт", { facts: [F(2), F(9)] })] }) });
+  check("документ: узел без thesis:, без facts: и со ссылкой на несуществующий факт - check с кодом 1 (TC-261128-doc-task-flow.4)",
+    r.code === 1, `${r.code} ${r.text()}`);
+  check("документ: S009 называет первые два узла, S010 - третий узел и F-<задача>.9 (TC-261128-doc-task-flow.4)",
+    hasLine(r.text(), "S009", N(1)) && hasLine(r.text(), "S009", N(2)) && hasLine(r.text(), "S010", N(3), F(9)), r.text());
+}
+{
+  const r = await call(["check", TASK], { [SPEC]: docSpec({
+    facts: [fact(1, "свой"), fact(2, "чужой", { id: "F-zz.1" })],
+    nodes: [node(1, "первый", { facts: [F(1)] }), node(1, "повтор", { facts: ["F-zz.1"] })] }) });
+  check("документ: чужой id факта и повтор id узла - check с кодом 1 (TC-261128-doc-task-flow.5)", r.code === 1, `${r.code} ${r.text()}`);
+  check("документ: S005 называет F-zz.1, S004 - повторённый id узла (TC-261128-doc-task-flow.5)",
+    hasLine(r.text(), "S005", "F-zz.1") && hasLine(r.text(), "S004", N(1)), r.text());
+}
+{
+  const r = await call(["check", TASK], { [SPEC]: docSpec({ frameSection: false }) });
+  check("документ: doc: задан, раздела «Каркас» нет - check с кодом 1 и S011 (TC-261128-doc-task-flow.6)",
+    r.code === 1 && r.text().includes("S011"), `${r.code} ${r.text()}`);
+}
+{
+  const r = await call(["check", TASK], { [SPEC]: docSpec({ facts: [fact(1, "первый"), fact(2, "второй"), fact(3, "ничей")] }) });
+  check("документ: факт, не названный ни одним узлом, - предупреждение S102 с кодом 2 и без ошибок (TC-261128-doc-task-flow.7)",
+    r.code === 2 && hasLine(r.text(), "S102", F(3)) && r.text().includes("ошибок 0"), `${r.code} ${r.text()}`);
+}
+{
+  const r = await call(["trace", TASK], { [SPEC]: docSpec(), [SRC]: SRC_BODY });
+  check("документ: trace при отсутствии файла документа - код 1, T006 и путь документа (TC-261128-doc-task-flow.8)",
+    r.code === 1 && hasLine(r.text(), "T006", "docs/x.md"), `${r.code} ${r.text()}`);
+}
+{
+  const doc = docText([[N(1), [F(1), F(7)]]]) + "\nКонец без второго узла.\n";
+  const r = await call(["trace", TASK], { [SPEC]: docSpec(), [SRC]: SRC_BODY, [DOC]: doc });
+  check("документ: trace при документе без id узла и с лишним id факта - код 1 (TC-261128-doc-task-flow.9)", r.code === 1, `${r.code} ${r.text()}`);
+  check("документ: T007 называет второй узел, T008 - F-<задача>.7 (TC-261128-doc-task-flow.9)",
+    hasLine(r.text(), "T007", N(2)) && hasLine(r.text(), "T008", F(7)), r.text());
+}
+{
+  const doc = docText([[N(1), []], [N(2), [F(1), F(2)]]]);
+  const r = await call(["trace", TASK], { [SPEC]: docSpec(), [SRC]: SRC_BODY, [DOC]: doc });
+  check("документ: факт узла 1 назван только в разделе узла 2 - trace с кодом 1, T009 с узлом и фактом (TC-261128-doc-task-flow.10)",
+    r.code === 1 && hasLine(r.text(), "T009", N(1), F(1)), `${r.code} ${r.text()}`);
+}
+{
+  const text = docSpec({ facts: [fact(1, "первый", { quote: "Первая   цитата\tисточника" }), fact(2, "второй")] });
+  const r = await call(["trace", TASK], { [SPEC]: text, [SRC]: SRC_BODY, [DOC]: DOC_OK });
+  check("документ: документ по каркасу и цитаты в источниках с точностью до пробелов - trace с кодом 0 при разобранном реестре (TC-261128-doc-task-flow.11)",
+    r.code === 0 && (parseSpec(text).facts || []).length === 2, `${r.code} ${r.text()} | фактов разобрано: ${(parseSpec(text).facts || []).length}`);
+}
+{
+  const r = await call(["trace", TASK], { [SPEC]: docSpec({ facts: [
+    fact(1, "цитаты нет в файле", { quote: "такой фразы в источнике нет" }),
+    fact(2, "файла нет", { place: "docs/missing.md#Заголовок" })] }), [SRC]: SRC_BODY, [DOC]: DOC_OK });
+  check("документ: источник от корня без цитаты и несуществующий файл - trace с кодом 1 (TC-261128-doc-task-flow.12)", r.code === 1, `${r.code} ${r.text()}`);
+  check("документ: T010 называет оба факта (TC-261128-doc-task-flow.12)",
+    hasLine(r.text(), "T010", F(1)) && hasLine(r.text(), "T010", F(2)), r.text());
+}
+{
+  const EXT = "D:/ext/src.md";
+  const r = await call(["trace", TASK], { [SPEC]: docSpec({
+    facts: [fact(1, "ссылка", { place: "https://example.com/page", quote: "что-то" }),
+      fact(2, "нечитаемый путь", { place: "D:/ext/missing.md", quote: "что-то" }),
+      fact(3, "читаемый путь", { place: EXT, quote: "Внешняя цитата" })],
+    nodes: [node(1, "первый", { facts: [F(1), F(2), F(3)] })] }),
+  [SRC]: SRC_BODY, [EXT]: "Здесь Внешняя цитата лежит.\n", [DOC]: docText([[N(1), [F(1), F(2), F(3)]]]) });
+  const findings = r.text().split("\n").filter((l) => /^\s+[ST]\d{3}\s/.test(l));
+  check("документ: ссылка и нечитаемый абсолютный путь - trace с кодом 2 и без ошибок (TC-261128-doc-task-flow.13)",
+    r.code === 2 && r.text().includes("ошибок 0"), `${r.code} ${r.text()}`);
+  check("документ: T102 называет первые два факта, у читаемого абсолютного пути находок нет (TC-261128-doc-task-flow.13)",
+    hasLine(r.text(), "T102", F(1)) && hasLine(r.text(), "T102", F(2)) && !findings.some((l) => l.includes(F(3))), r.text());
+}
+{
+  const init = await call(["init", TASK, "--doc", "docs/x.md"], {});
+  const written = init.writes.at(-1)?.text ?? "";
+  const need = ["doc: docs/x.md", "## Факты", `${F(1)} `, "source:", "## Каркас", `${N(1)} `, "thesis:", "facts:"];
+  check("документ: init --doc пишет строку doc: и разделы «Факты» и «Каркас» с образцами (TC-261128-doc-task-flow.15)",
+    init.code === 0 && need.every((s) => written.includes(s)),
+    `нет: ${need.filter((s) => !written.includes(s)).join(", ")} | ${init.code} ${init.text()}`);
+  const r = await call(["check", TASK], { [SPEC]: written });
+  check("документ: check на заготовке init --doc - ошибок 0 (TC-261128-doc-task-flow.15)",
+    r.code !== 1 && r.text().includes("ошибок 0") && written.includes("## Каркас"), `${r.code} ${r.text()}`);
+}
+{
+  const init = await call(["init", TASK], {});
+  const written = init.writes.at(-1)?.text ?? "";
+  check("документ: init без --doc не пишет doc:, «Факты» и «Каркас» (TC-261128-doc-task-flow.16)",
+    init.code === 0 && written !== "" && !written.includes("doc:") && !written.includes("## Факты") && !written.includes("## Каркас"),
+    written || `(writeText не вызывался) ${init.code}`);
+}
+{
+  const r = await call(["check", TASK], { [SPEC]: docSpec({ facts: [], nodes: [] }) });
+  check("документ: doc: с пустыми разделами «Факты» и «Каркас» - check с кодом 1 и S011 «нет ни одного узла» (TC-261128-doc-task-flow.19)",
+    r.code === 1 && hasLine(r.text(), "S011", "нет ни одного узла"), `${r.code} ${r.text()}`);
+}
+{
+  const text = spec().replace("## Разморозка", "## Факты и допущения\n\n- наблюдение без id\n\n## Разморозка");
+  const r = await call(["check", TASK], { [SPEC]: text });
+  check("документ: без doc: раздел «Факты и допущения» со строкой без id - свободный текст, S005 нет (TC-261128-doc-task-flow.20)",
+    r.code === 0 && !r.text().includes("S005"), `${r.code} ${r.text()}`);
+}
+{
+  const r = await call(["trace", TASK], { [SPEC]: docSpec({
+    facts: [fact(1, "обрамление", { place: "`docs/src.md:12-20`", quote: "«Первая цитата источника»" }),
+      fact(2, "file-ссылка", { place: "file:///x/y.md", quote: "что-то" }),
+      fact(3, "сетевой путь", { place: "//srv/share/a.md", quote: "что-то" })],
+    nodes: [node(1, "первый", { facts: [F(1), F(2), F(3)] })] }),
+  [SRC]: SRC_BODY, [DOC]: docText([[N(1), [F(1), F(2), F(3)]]]) });
+  const t010 = r.text().split("\n").filter((l) => l.includes("T010"));
+  check("документ: место в обратных кавычках с :12-20 и цитата в «ёлочках» сверяются без T010, file:// и //srv - T102 (TC-261128-doc-task-flow.21)",
+    r.code === 2 && !t010.length && hasLine(r.text(), "T102", F(2)) && hasLine(r.text(), "T102", F(3)), `${r.code} ${r.text()}`);
+}
+{
+  const r = await call(["init", TASK, "--doc"], {});
+  check("документ: init --doc без пути - отказ с кодом 1, файл не записан (TC-261128-doc-task-flow.22)",
+    r.code === 1 && r.writes.length === 0, `${r.code} записей ${r.writes.length} ${r.text()}`);
+}
+
 console.log(failures === 0 ? "\nВСЕ ПРОВЕРКИ ПРОЙДЕНЫ" : `\nПРОВАЛОВ: ${failures}`);
 process.exit(failures === 0 ? 0 : 1);

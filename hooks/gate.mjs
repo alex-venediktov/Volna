@@ -22,7 +22,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve, relative } from "node:path";
 import { readHookInput, loadActive, findVolnaDir, runQuietly, readProfile, hasTracker, stateKeyWarning,
   readFrozen, fileHash, specPath } from "./lib/volna-state.mjs";
-import { parseSpec, traceSpec, specFrozen } from "../lib/spec.mjs";
+import { parseSpec, traceSpec, specFrozen, isAbsolutePlace } from "../lib/spec.mjs";
 
 // Правка файла инструментом - путь виден до записи, замороженный тест можно не пустить (hooks.json)
 const FILE_TOOLS = ["Write", "Edit", "MultiEdit"];
@@ -80,7 +80,7 @@ await runQuietly(async () => {
         `Волна: трассировка задачи ${task} не зелёная - коммит ждёт связи каждого must-кейса с тестом.`,
         ...traced.slice(0, 5).map((f) => `${f.code} ${f.msg};`),
         traced.length > 5 ? `и ещё ${traced.length - 5}.` : "",
-        `Проверка: volna-spec trace ${task}; строки test: и after-code: - references/trace.md, записи решения DR (S007) - references/decisions.md.`,
+        `Проверка: volna-spec trace ${task}; строки test: и after-code: - references/trace.md, записи решения DR (S007) - references/decisions.md${traced.some((f) => /^(T00[6-9]|T010|S00[89]|S01[01])$/.test(f.code)) ? ", факт-чек документа - references/doc-flow.md" : ""}.`,
       ].filter(Boolean));
     }
   }
@@ -159,7 +159,7 @@ function traceErrors(active) {
     return [];
   }
   const readFile = (rel) => {
-    try { return readFileSync(join(root, ...rel.split("/")), "utf8"); } catch { return null; }
+    try { return readFileSync(isAbsolutePlace(rel) ? rel : join(root, ...rel.split("/")), "utf8"); } catch { return null; }
   };
   return traceSpec(parseSpec(text), active.task, { frozen: specFrozen(text), readFile })
     .filter((f) => f.level === "error");

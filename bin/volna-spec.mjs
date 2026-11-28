@@ -4,9 +4,9 @@
  * и разморозка с причиной. Формат и шаг red - skills/volna-flow/references/spec-red.md.
  *
  * Использование:
- *   volna-spec init <задача>                          заготовка .volna/journal/specs/TASK-<задача>.spec.md
- *   volna-spec check <задача>                         критерии, кейсы, темы постановки, записи решения
- *   volna-spec trace <задача>                         связь кейс -> тест, тест после кода (references/trace.md)
+ *   volna-spec init <задача> [--doc <путь>]           заготовка .volna/journal/specs/TASK-<задача>.spec.md
+ *   volna-spec check <задача>                         критерии, кейсы, темы постановки, записи решения, факты и каркас
+ *   volna-spec trace <задача>                         связь кейс -> тест, тест после кода, факт-чек документа (references/trace.md)
  *   volna-spec freeze <задача> <файл>...              метка red и хэши тестовых файлов
  *   volna-spec thaw <задача> <файл> --reason <текст>  снять заморозку файла с причиной
  *
@@ -17,7 +17,7 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join, relative, isAbsolute, resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { findVolnaDir, specPath, fileHash, localStamp, safeTaskId } from "../hooks/lib/volna-state.mjs";
-import { parseSpec, checkSpec, traceSpec, specSkeleton, specFrozen, withFrozen, withThawLine } from "../lib/spec.mjs";
+import { parseSpec, checkSpec, traceSpec, specSkeleton, specFrozen, withFrozen, withThawLine, isAbsolutePlace } from "../lib/spec.mjs";
 
 /** Разбор аргументов: команда, слова и флаги вида --имя значение. */
 function parseArgs(argv) {
@@ -43,9 +43,9 @@ function relPath(root, p) {
 }
 
 const USAGE = [
-  "volna-spec init <задача>                          заготовка спецификации",
-  "volna-spec check <задача>                         критерии, кейсы, темы постановки, записи решения",
-  "volna-spec trace <задача>                         связь кейс -> тест, тест после кода",
+  "volna-spec init <задача> [--doc <путь>]           заготовка спецификации (задачи-документа)",
+  "volna-spec check <задача>                         критерии, кейсы, темы постановки, записи решения, факты и каркас",
+  "volna-spec trace <задача>                         связь кейс -> тест, тест после кода, факт-чек документа",
   "volna-spec freeze <задача> <файл>...              метка red и хэши тестовых файлов",
   "volna-spec thaw <задача> <файл> --reason <текст>  снять заморозку файла с причиной",
 ];
@@ -77,7 +77,9 @@ export async function run(argv, deps = {}) {
     const text = readText(path);
     if (command === "init") {
       if (text != null) { err(`${shown} уже есть - не перезаписываю`); return 1; }
-      writeText(path, specSkeleton(task));
+      if (flags.doc === true) { err("init: --doc без пути - ожидается --doc <путь к документу>"); return 1; }
+      const doc = typeof flags.doc === "string" ? relPath(root, flags.doc) : "";
+      writeText(path, specSkeleton(task, { doc }));
       log(`создан ${shown}: критерии, кейсы и таблицу тем заполнить, затем volna-spec check ${task}`);
       return 0;
     }
@@ -96,7 +98,7 @@ export async function run(argv, deps = {}) {
     if (command === "trace") {
       const traced = traceSpec(parseSpec(text), task, {
         frozen: specFrozen(text),
-        readFile: (rel) => readText(join(root, ...rel.split("/"))),
+        readFile: (rel) => readText(isAbsolutePlace(rel) ? rel : join(root, ...rel.split("/"))),
       });
       const terr = traced.filter((f) => f.level === "error");
       for (const f of traced) log(`  ${f.code}  ${f.level === "error" ? "ошибка" : "предупреждение"}: ${f.msg}`);

@@ -1233,5 +1233,76 @@ ${TOPICS.map((t) => `| ${t} | TC-21571.1 |`).join("\n")}
   write("implement");
 }
 
+// --- 14. Факт-чек задачи-документа в гейте commit ----------------------------------
+{
+  const specsDir = join(volnaDir, "journal", "specs");
+  const specFile = join(specsDir, "TASK-21571.spec.md");
+  const docsDir = join(sandbox, "docs");
+  const TOPICS = ["отказ зависимости", "повтор", "пустой вход", "объём", "конкурентность", "перезапуск",
+    "старые данные", "откат", "потребители"];
+  // Спецификация-документ: строка doc:, факт с источником от корня, узел каркаса, кейс уровня stand
+  const specText = `---
+task: 21571
+doc: docs/guide.md
+red:
+frozen:
+---
+
+# 21571 - спецификация
+
+## Критерии
+
+- AC-21571.1 · руководство описывает зеркало
+
+## Кейсы
+
+- TC-21571.1 · from AC-21571.1 · must · stand
+  given: руководство написано
+  when: чтение
+  then: зеркало описано
+
+## Проверка постановки
+
+| тема | кейс или причина |
+|---|---|
+${TOPICS.map((t) => `| ${t} | TC-21571.1 |`).join("\n")}
+
+## Факты
+
+- F-21571.1 · клапан зеркалится
+  source: docs/src.md · клапан отражается при зеркале
+
+## Каркас
+
+- N-21571.1 · зеркало
+  thesis: клапан отражается
+  facts: F-21571.1
+
+## Разморозка
+`;
+  const commit = () => run("gate.mjs", { cwd: sandbox, hook_event_name: "PreToolUse", tool_name: "Bash",
+    tool_input: { command: "git commit -m x" } });
+  const logged = "\n## implement · итерация 1 · 2026-07-25 13:00\n**что:** правка\n**сделано:** собрано\n";
+
+  mkdirSync(specsDir, { recursive: true });
+  mkdirSync(docsDir, { recursive: true });
+  writeFileSync(join(docsDir, "src.md"), "Справка: клапан отражается при зеркале.\n", "utf8");
+  writeFileSync(join(docsDir, "guide.md"), "# Руководство\n\nКлапан отражается (F-21571.1).\n", "utf8");
+  writeFileSync(specFile, specText, "utf8");
+  write("implement", { sections: logged });
+
+  const g = commit();
+  const d = decision(g);
+  check("документ: commit задачи-документа при документе без id узла - deny (TC-261128-doc-task-flow.14)",
+    d.permissionDecision === "deny", g.out || "(вывод hook пуст)");
+  check("документ: отказ commit называет T007 и volna-spec trace (TC-261128-doc-task-flow.14)",
+    (d.permissionDecisionReason || "").includes("T007") && (d.permissionDecisionReason || "").includes("volna-spec trace"),
+    g.out || "(вывод hook пуст)");
+
+  rmSync(specsDir, { recursive: true, force: true });
+  rmSync(docsDir, { recursive: true, force: true });
+  write("implement");
+}
+
 console.log(failures === 0 ? "\nВСЕ ПРОВЕРКИ ПРОЙДЕНЫ" : `\nПРОВАЛОВ: ${failures}`);
 process.exit(failures === 0 ? 0 : 1);

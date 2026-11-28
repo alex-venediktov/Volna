@@ -15,7 +15,7 @@
 freeze` - после заморозки та же правка требует разморозки с причиной.
 
 **источник:**
-- `lib/spec.mjs:214` — `} else if (tc.priority === "must" && TRACED_LEVELS.includes(tc.level) && !tests.some((t) => frozenSet.has(t.path.toLowerCase()))) {`
+- `lib/spec.mjs#traceSpec` — `} else if (tc.priority === "must" && TRACED_LEVELS.includes(tc.level) && !tests.some((t) => frozenSet.has(t.path.toLowerCase()))) {`
 - `hooks/gate.mjs:77` — `const traced = traceErrors(active);`
 
 **проверено:** 2026-11-28
