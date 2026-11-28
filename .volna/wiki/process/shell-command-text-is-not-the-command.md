@@ -15,7 +15,7 @@ heredoc, причём кавычки и `<<` должны видеть друг 
 **источник:**
 - `hooks/gate.mjs:132` — `const sub = (name) => new RegExp(`
 - `hooks/gate.mjs:154` — `if (m) { pending.push(m[2]); out += "<<"; i += m[0].length - 1; continue; }`
-- `hooks/test-hooks.mjs:689` — `"commit-tree": "git commit-tree abc123 -m \"проба\"",`
+- `hooks/test-hooks.mjs:691` — `"commit-tree": "git commit-tree abc123 -m \"проба\"",`
 
 **проверено:** 2026-11-28
 

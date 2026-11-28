@@ -311,6 +311,8 @@ stages_done: [intake]
   const start = ctx(run("session-start.mjs", { cwd: sandbox, hook_event_name: "SessionStart" }));
   check("старт сессии: первый ход отдаётся человеку",
     /первый ход - человеку/.test(start), start);
+  check("старт сессии: набранная человеком команда названа его словом",
+    /Набранная им команда \(\/volna:task, команда этапа\) - уже его слово/.test(start), start);
 }
 
 // --- 6. Гейт commit: нет записи по этапу -> deny, есть -> пропуск --------------
