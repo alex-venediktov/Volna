@@ -8,10 +8,10 @@
 | Куда | Вид | Предмет | Тип | Этапы | Описание |
 |---|---|---|---|---|---|
 | [spec](INDEX--spec.md) | узел · 1 | скилл без напоминания, ядро в сессии | направление | spec, plan, implement | - |
-| [plan](INDEX--plan.md) | узел · 9 | бюджеты объёма документации, замер always-on и on-invoke, класс решения при повторном дефекте | направление ×5, ограничение ×3, приём | spec, plan, implement, capture | - |
+| [plan](INDEX--plan.md) | узел · 10 | бюджеты объёма документации, замер always-on и on-invoke, класс решения при повторном дефекте | направление ×5, ограничение ×4, приём | spec, plan, implement, capture | - |
 | [implement](INDEX--implement.md) | узел · 13 | правка поиска и её проверка, бюджеты объёма документации, запуск CLI и его тесты | направление ×7, ограничение ×3, приём ×2 | spec, plan, implement, advocate, unit-tests, capture | - |
 | [advocate](INDEX--advocate.md) | узел · 1 | формы аргумента команды | направление | implement, advocate, capture | - |
 | [unit-tests](INDEX--unit-tests.md) | узел · 3 | запуск CLI и его тесты, правка поиска и её проверка, проверка выпускаемой версии | направление, ограничение, постмортем | implement, unit-tests, capture | - |
-| [capture](INDEX--capture.md) | узел · 13 | бюджеты объёма документации, замер always-on и on-invoke, класс решения при повторном дефекте | направление ×8, ограничение ×3, приём ×2 | plan, implement, advocate, unit-tests, capture | - |
+| [capture](INDEX--capture.md) | узел · 14 | бюджеты объёма документации, замер always-on и on-invoke, класс решения при повторном дефекте | направление ×8, ограничение ×4, приём ×2 | plan, implement, advocate, unit-tests, capture | - |
 | [deliver](INDEX--deliver.md) | узел · 1 | начало и доставка задачи в репозитории плагина | приём | deliver, intake | - |
 | [intake](INDEX--intake.md) | узел · 1 | начало и доставка задачи в репозитории плагина | приём | deliver, intake | - |

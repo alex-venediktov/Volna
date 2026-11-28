@@ -139,6 +139,48 @@ check("число коротко: 950, 18.9k, 2.18M", fmt(950) === "950" && fmt(
   check("--session оставляет одну сессию", Object.keys(k.sessions).join() === "s2" && k.total.turns === 1, JSON.stringify(k.sessions));
 }
 
+// подагенты по отдельности
+{
+  const META = JSON.stringify({ agentType: "general-purpose", model: "claude-opus-5-5", description: "Run child 1" });
+  const h = harness({
+    [join(DIR, "s1.jsonl")]: turn("a", 10, 1, 0),
+    [join(DIR, "s1", "subagents", "agent-x.jsonl")]: [
+      turn("x1", 10, 2, 0, { input_tokens: 2, cache_creation_input_tokens: 27_000, cache_read_input_tokens: 0 }),
+      turn("x2", 10, 6, 0, { input_tokens: 2, cache_creation_input_tokens: 1_000, cache_read_input_tokens: 99_000 }),
+      turn("x3", 10, 7, 0, { input_tokens: 2, cache_creation_input_tokens: 500, cache_read_input_tokens: 60_000 }),
+    ].join("\n"),
+    [join(DIR, "s1", "subagents", "agent-x.meta.json")]: META,
+    [join(DIR, "s1", "subagents", "agent-y.jsonl")]: turn("y1", 10, 21, 0),
+  });
+  const j = (await h.go()).json();
+  const x = j.agents?.find((a) => a.agent === "agent-x");
+  const y = j.agents?.find((a) => a.agent === "agent-y");
+  check("подагент - своя строка: стартовый контекст - ввод первого хода, максимум - самый большой ход",
+    x?.start === 27_002 && x?.context === 100_002 && x?.turns === 3, JSON.stringify(x));
+  check("доля кэша подагента - чтение кэша во всём его вводе",
+    Math.abs(x?.cacheShare - 159_000 / (6 + 28_500 + 159_000)) < 1e-9, JSON.stringify(x));
+  check("тип, модель и описание подагента - из meta.json рядом с его логом",
+    x?.type === "general-purpose" && x?.model === "claude-opus-5-5" && x?.description === "Run child 1", JSON.stringify(x));
+  check("секция подагента - та, где он начал, а не где кончил", x?.section === "intake·1" && y?.section === "plan·1", JSON.stringify(j.agents));
+  check("без meta.json тип и модель - «?», замер не отказывает", y?.type === "?" && y?.model === "?" && j.agents.length === 2, JSON.stringify(y));
+  check("подагенты по отдельности не меняют колонку подагентов секции", row(j, "intake·1")?.subTurns === 1 && row(j, "analyze·1 + spec·1")?.subTurns === 2,
+    j.rows.map((r) => `${r.label}:${r.subTurns}`).join("|"));
+  const t = harness({
+    [join(DIR, "s1.jsonl")]: turn("a", 10, 1, 0),
+    [join(DIR, "s1", "subagents", "agent-x.jsonl")]: turn("x1", 10, 2, 0),
+    [join(DIR, "s1", "subagents", "agent-x.meta.json")]: META,
+  });
+  const lines = [];
+  t.deps.log = (s) => lines.push(s);
+  check("текстовый вывод: таблица подагентов с типом, моделью и описанием", (await run([ID], t.deps)) === 0
+    && lines.some((l) => l.startsWith("подагенты: 1"))
+    && lines.some((l) => l.startsWith("x ") && l.includes("general-purpose") && l.includes("claude-opus-5-5") && l.includes("Run child 1")), lines.join("\n"));
+  const none = harness({ [join(DIR, "s1.jsonl")]: turn("a", 10, 1, 0) });
+  const quiet = [];
+  none.deps.log = (s) => quiet.push(s);
+  check("без подагентов таблицы подагентов нет", (await run([ID], none.deps)) === 0 && !quiet.some((l) => l.startsWith("подагенты:")), quiet.join("\n"));
+}
+
 // отказы
 {
   const h = harness({ [join(DIR, "s1.jsonl")]: turn("a", 10, 1, 0) });
