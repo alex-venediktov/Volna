@@ -301,5 +301,91 @@ const links = (c) => JSON.stringify((c?.tests ?? []).map((t) => ({ path: t.path,
   check("trace: отказ называет критерий без кейса (TC-261128-traceability-gate.9)", r.text().includes(`AC-${TASK}.2`), r.text());
 }
 
+// --- Решения: разбор и проверка записей DR и строк settled (раздел «Решения» спецификации)
+const DR = (k) => `DR-${TASK}.${k}`;
+
+// Запись решения: строка заголовка и строки полей с отступом, пропуск поля - null в fields
+const drEntry = (id, title, { context = "почему встал вопрос", options = "А - одно; Б - другое",
+  decision = "А - потому что проще", consequences = "что это меняет", notAgain = "«сделать Б»" } = {}) =>
+  [`- ${id} · ${title}`,
+    context == null ? null : `  context: ${context}`,
+    options == null ? null : `  options: ${options}`,
+    decision == null ? null : `  decision: ${decision}`,
+    consequences == null ? null : `  consequences: ${consequences}`,
+    notAgain == null ? null : `  not-again: ${notAgain}`].filter(Boolean).join("\n");
+
+// Вставка раздела «Решения» перед «Разморозка»
+const withDecisions = (text, lines) => text.replace("## Разморозка", `## Решения\n\n${lines.join("\n")}\n\n## Разморозка`);
+
+{
+  const parsed = parseSpec(withDecisions(spec(), [
+    drEntry(DR(1), "где живёт запись", { context: "контекст", options: "варианты", decision: "решение",
+      consequences: "последствия", notAgain: "не предлагать" }),
+    "- settled: первое мелкое · причина",
+    "- settled: второе мелкое"]));
+  const ds = parsed.decisions || [];
+  const d = ds[0] || {};
+  check("решения: запись DR с пятью полями разбирается в id, заголовок и поля, not-again - в notAgain (TC-261128-decision-record-review.1)",
+    ds.length === 1 && d.id === DR(1) && d.title === "где живёт запись" && d.context === "контекст" &&
+      d.options === "варианты" && d.decision === "решение" && d.consequences === "последствия" && d.notAgain === "не предлагать",
+    JSON.stringify(parsed.decisions));
+  check("решения: две строки settled разбираются с текстом (TC-261128-decision-record-review.1)",
+    JSON.stringify((parsed.settled || []).map((s) => s?.text)) === JSON.stringify(["первое мелкое · причина", "второе мелкое"]),
+    JSON.stringify(parsed.settled));
+}
+{
+  const r = await call(["check", TASK], { [SPEC]: spec() });
+  check("решения: спецификация без раздела «Решения» проходит check с кодом 0 и без S007 (TC-261128-decision-record-review.2)",
+    r.code === 0 && !r.text().includes("S007"), `${r.code} ${r.text()}`);
+}
+{
+  const r = await call(["check", TASK], { [SPEC]: withDecisions(spec(), [drEntry(DR(1), "полная запись"), "- settled: мелкое решение"]) });
+  const parsed = parseSpec(withDecisions(spec(), [drEntry(DR(1), "полная запись"), "- settled: мелкое решение"]));
+  check("решения: полная запись DR и строка settled - check с кодом 0 (TC-261128-decision-record-review.3)",
+    r.code === 0 && (parsed.decisions || []).length === 1 && (parsed.settled || []).length === 1,
+    `${r.code} ${r.text()} | decisions=${JSON.stringify(parsed.decisions)} settled=${JSON.stringify(parsed.settled)}`);
+}
+{
+  const r = await call(["check", TASK], { [SPEC]: withDecisions(spec(), [
+    drEntry(DR(1), "без последствий", { consequences: null, notAgain: null })]) });
+  check("решения: запись DR без consequences и not-again - отказ с кодом 1 (TC-261128-decision-record-review.4)", r.code === 1, `${r.code} ${r.text()}`);
+  check("решения: отказ называет S007, id записи, consequences и not-again (TC-261128-decision-record-review.4)",
+    ["S007", DR(1), "consequences", "not-again"].every((s) => r.text().includes(s)), r.text());
+}
+{
+  const r = await call(["check", TASK], { [SPEC]: withDecisions(spec(), [
+    drEntry("DR-other.1", "чужая задача"), drEntry(DR(2), "первая"), drEntry(DR(2), "повтор")]) });
+  check("решения: id записи чужой задачи и повтор id - отказ с кодом 1 (TC-261128-decision-record-review.5)", r.code === 1, `${r.code} ${r.text()}`);
+  const lines = r.text().split("\n");
+  check("решения: S005 называет чужой id, S004 - повторённый (TC-261128-decision-record-review.5)",
+    lines.some((l) => l.includes("S005") && l.includes("DR-other.1")) && lines.some((l) => l.includes("S004") && l.includes(DR(2))), r.text());
+}
+{
+  const r = await call(["check", TASK], { [SPEC]: withDecisions(spec(), [
+    drEntry(DR(1), "полная запись"), "- settled:", "- просто текст"]) });
+  check("решения: пустой settled и неразобранная строка списка - отказ с кодом 1 (TC-261128-decision-record-review.6)", r.code === 1, `${r.code} ${r.text()}`);
+  const s005 = r.text().split("\n").filter((l) => l.includes("S005"));
+  check("решения: обе строки названы в находках S005 (TC-261128-decision-record-review.6)",
+    s005.some((l) => l.includes("settled")) && s005.some((l) => l.includes("просто текст")), r.text());
+}
+{
+  const r = await call(["trace", TASK], { [TEST_A]: TEST_A_BODY, [SPEC]: withDecisions(spec({ red: "2026-11-28 18:30", frozen: FROZEN_A,
+    tcs: [tcLinked(1, AC1, { tests: ["bin/test-a.mjs · имя один"] })] }), [drEntry(DR(1), "без решения", { decision: null })]) });
+  check("решения: trace при зелёной трассировке и записи DR без decision - отказ с кодом 1 (TC-261128-decision-record-review.7)", r.code === 1, `${r.code} ${r.text()}`);
+  check("решения: отказ trace называет S007 и id записи (TC-261128-decision-record-review.7)",
+    r.text().includes("S007") && r.text().includes(DR(1)), r.text());
+}
+{
+  const init = await call(["init", TASK], {});
+  const written = init.writes.at(-1)?.text ?? "";
+  check("решения: init пишет раздел «Решения» с образцом DR, not-again и settled (TC-261128-decision-record-review.8)",
+    init.code === 0 && written.includes("## Решения") && written.includes(`${DR(1)} `) &&
+      written.includes("not-again:") && written.includes("settled:"),
+    written || `(writeText не вызывался) ${init.code} ${init.text()}`);
+  const r = await call(["check", TASK], { [SPEC]: written });
+  check("решения: check на заготовке init - код 2, ошибок нет (TC-261128-decision-record-review.8)",
+    r.code === 2 && r.text().includes("ошибок 0"), `${r.code} ${r.text()}`);
+}
+
 console.log(failures === 0 ? "\nВСЕ ПРОВЕРКИ ПРОЙДЕНЫ" : `\nПРОВАЛОВ: ${failures}`);
 process.exit(failures === 0 ? 0 : 1);

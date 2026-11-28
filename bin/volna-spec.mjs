@@ -5,7 +5,7 @@
  *
  * Использование:
  *   volna-spec init <задача>                          заготовка .volna/journal/specs/TASK-<задача>.spec.md
- *   volna-spec check <задача>                         критерии, кейсы, темы постановки
+ *   volna-spec check <задача>                         критерии, кейсы, темы постановки, записи решения
  *   volna-spec trace <задача>                         связь кейс -> тест, тест после кода (references/trace.md)
  *   volna-spec freeze <задача> <файл>...              метка red и хэши тестовых файлов
  *   volna-spec thaw <задача> <файл> --reason <текст>  снять заморозку файла с причиной
@@ -44,7 +44,7 @@ function relPath(root, p) {
 
 const USAGE = [
   "volna-spec init <задача>                          заготовка спецификации",
-  "volna-spec check <задача>                         критерии, кейсы, темы постановки",
+  "volna-spec check <задача>                         критерии, кейсы, темы постановки, записи решения",
   "volna-spec trace <задача>                         связь кейс -> тест, тест после кода",
   "volna-spec freeze <задача> <файл>...              метка red и хэши тестовых файлов",
   "volna-spec thaw <задача> <файл> --reason <текст>  снять заморозку файла с причиной",

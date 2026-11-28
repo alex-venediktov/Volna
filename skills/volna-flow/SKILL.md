@@ -34,10 +34,10 @@ description: Ведение одной задачи (bug / story / task из т�
 |---|---|---|---|---|
 | 1 | `intake` — принять задачу, карточка задачи, журнал | `/volna:task <номер>` | required | `stages/intake.md` |
 | 2 | `analyze` — постановка + эталон + похожие фиксы | `/volna:analyze` | expected | `stages/analyze.md` |
-| 3 | `spec` — своими словами, расхождения, вопросы человеку | `/volna:spec` | expected | `stages/spec.md` |
+| 3 | `spec` — своими словами, расхождения, вопросы человеку, запись решения | `/volna:spec` | expected | `stages/spec.md` |
 | 4 | `plan` — `Active` в трекере, pre-flight и план по файлам | `/volna:plan` | expected | `stages/plan.md` |
 | 5 | `implement` — гейт дерева, ветка, итерации правок | `/volna:implement` | expected | `stages/implement.md` |
-| 6 | `advocate` — адвокат дьявола против своего решения, по полному диффу | `/volna:advocate` | expected | `stages/advocate.md` |
+| 6 | `advocate` — адвокат дьявола против своего решения по полному диффу, ревью со стороны | `/volna:advocate` | expected | `stages/advocate.md` |
 | 7 | `fixtures` — оффлайн-снимок заказа | `/volna:fixtures` | optional | `stages/fixtures.md` |
 | 8 | `unit-tests` — тесты и трассировка кейсов | `/volna:unit-tests` | expected | `stages/unit-tests.md` |
 | 9 | `visual` — сверка результата: авто и/или человеком | `/volna:visual` | optional | `stages/visual.md` |
@@ -297,7 +297,7 @@ Push в локальном режиме **не блокируется** — до
 |---|---|
 | этапы `intake` → `cleanup`, в том числе `advocate` и прогон тестов | основной контекст задачи |
 | чтение, которое не укладывается в несколько своих вызовов | подагент внутри этапа: только читает, отвечает абзацем |
-| тест до кода (red, `references/spec-red.md`) и ревью со стороны, когда оно появится | свежий подагент: не видит рассуждений автора кода |
+| тест до кода (red, `references/spec-red.md`) и ревью со стороны (`references/review.md`) | свежий подагент: не видит рассуждений автора кода |
 | дети задачи | заходами через `/clear` или `/volna:children-run` |
 
 Свежий контекст покупает независимость, а не экономию: подагент заново собирает журнал и код.

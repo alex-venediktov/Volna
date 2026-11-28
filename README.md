@@ -205,10 +205,10 @@ irm https://raw.githubusercontent.com/alex-venediktov/Volna/main/install.ps1 | i
 |---|---|---|
 | 1 принять задачу | `/volna:task <id \| файл \| текст \| пусто>` | required |
 | 2 разбор постановки и эталона | `/volna:analyze` | expected |
-| 3 постановка своими словами | `/volna:spec` | expected |
+| 3 постановка своими словами и запись решения | `/volna:spec` | expected |
 | 4 план по файлам, `Active` в трекере | `/volna:plan` | expected |
 | 5 реализация (итераций сколько нужно) | `/volna:implement [что доработать]` | expected |
-| 6 адвокат дьявола против решения | `/volna:advocate` | expected |
+| 6 адвокат дьявола и ревью со стороны | `/volna:advocate` | expected |
 | 7 оффлайн-снимок заказа | `/volna:fixtures` | optional |
 | 8 тесты и трассировка | `/volna:unit-tests` | expected |
 | 9 пиксельная сверка человеком | `/volna:visual` | optional |

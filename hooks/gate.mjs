@@ -80,7 +80,7 @@ await runQuietly(async () => {
         `Волна: трассировка задачи ${task} не зелёная - коммит ждёт связи каждого must-кейса с тестом.`,
         ...traced.slice(0, 5).map((f) => `${f.code} ${f.msg};`),
         traced.length > 5 ? `и ещё ${traced.length - 5}.` : "",
-        `Проверка: volna-spec trace ${task}; строки test: и after-code: - references/trace.md.`,
+        `Проверка: volna-spec trace ${task}; строки test: и after-code: - references/trace.md, записи решения DR (S007) - references/decisions.md.`,
       ].filter(Boolean));
     }
   }

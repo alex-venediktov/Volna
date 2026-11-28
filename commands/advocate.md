@@ -1,5 +1,5 @@
 ---
-description: Этап 6/13 · адвокат дьявола против своего решения (expected)
+description: Этап 6/13 · адвокат дьявола против своего решения и ревью со стороны (expected)
 argument-hint: [на что смотреть особенно]
 disable-model-invocation: true
 ---
