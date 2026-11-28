@@ -1,13 +1,15 @@
 #!/usr/bin/env node
 /**
- * PreToolUse на Bash - ЕДИНСТВЕННОЕ блокирующее место «Волны»; из команд гейт разбирает свои
+ * PreToolUse на Bash и правку файла - ЕДИНСТВЕННОЕ блокирующее место «Волны»; из команд гейт разбирает свои
  * (commit и push) сам, потому что matcher отбирает инструмент, а не команду: ключа «условие по
  * команде» у hooks.json нет вовсе, и попытка его поставить кончалась предупреждением о чужом
  * ключе на каждом старте.
  *
  * Блокируем только то, что необратимо и проверяемо по журналу:
  *  - commit без записи журнала по текущему этапу (потом контекст не восстановить);
- *  - push вне этапа доставки deliver (по процессу пушить ещё нечего).
+ *  - push вне этапа доставки deliver (по процессу пушить ещё нечего);
+ *  - правку теста, замороженного после red (Write, Edit, MultiEdit), и commit, если такой тест
+ *    изменён в обход - shell'ом: хэш разошёлся с записанным в спецификации задачи.
  * Всё остальное - предупреждение в systemMessage, без блокировки: гейт, который срабатывает
  * зря, обходят руками, и тогда он бесполезен.
  *
@@ -15,11 +17,17 @@
  * неопознанные ключи state.json - о них предупреждаем без блокировки, потому что из-за них гейт
  * и не работает.
  */
-import { dirname, resolve, relative } from "node:path";
-import { readHookInput, loadActive, findVolnaDir, runQuietly, readProfile, hasTracker, stateKeyWarning } from "./lib/volna-state.mjs";
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve, relative } from "node:path";
+import { readHookInput, loadActive, findVolnaDir, runQuietly, readProfile, hasTracker, stateKeyWarning,
+  readFrozen, fileHash } from "./lib/volna-state.mjs";
+
+// Правка файла инструментом - путь виден до записи, замороженный тест можно не пустить (hooks.json)
+const FILE_TOOLS = ["Write", "Edit", "MultiEdit"];
 
 await runQuietly(async () => {
   const input = await readHookInput();
+  if (FILE_TOOLS.includes(input.tool_name)) return guardFrozenEdit(input);
   if (input.tool_name !== "Bash") return;
 
   const command = String(input.tool_input?.command || "");
@@ -55,6 +63,15 @@ await runQuietly(async () => {
         "Причина правила: после коммита контекст уходит, и восстановить «почему так» будет нечем.",
       ]);
     }
+    const changed = changedFrozen(active);
+    if (changed.length) {
+      return deny([
+        `Волна: тесты задачи ${task}, замороженные после red, изменены в обход заморозки: ${changed.join(", ")}.`,
+        "Правка теста после red - только по «да» человека с причиной:",
+        `верни файл к замороженному виду либо спроси человека и запиши разморозку - volna-spec thaw ${task} <файл> --reason "<причина>",`,
+        `затем снова volna-spec freeze ${task} <файл> и повтори коммит.`,
+      ]);
+    }
   }
 
   const tracker = hasTracker(readProfile(active.volnaDir));
@@ -85,6 +102,41 @@ await runQuietly(async () => {
     }
   }
 });
+
+/**
+ * Правка замороженного после red тестового файла инструментом - отказ. Глушение не снимает
+ * заморозку: это защита теста от подгонки под код, а не сопровождение (`references/spec-red.md`).
+ */
+function guardFrozenEdit(input) {
+  const file = String(input.tool_input?.file_path || "");
+  if (!file) return;
+  const active = loadActive(input.cwd, { respectMute: false });
+  if (!active) return;
+  const abs = resolve(String(input.cwd || process.cwd()), toNativePath(file));
+  if (!insideWorkspace(abs, active.volnaDir)) return;
+  const rel = relative(dirname(active.volnaDir), abs).replace(/\\/g, "/").toLowerCase();
+  const hit = readFrozen(active.volnaDir, active.task).find((e) => e.path.toLowerCase() === rel);
+  if (!hit) return;
+  deny([
+    `Волна: ${hit.path} заморожен после red задачи ${active.task} - тест не подгоняют под код.`,
+    "Красный тест - повод править код. Ожидание в тесте неверно - спроси человека; на «да» с причиной:",
+    `volna-spec thaw ${active.task} ${hit.path} --reason "<причина>", правка, затем volna-spec freeze ${active.task} ${hit.path}.`,
+  ]);
+}
+
+/** Замороженные файлы, чьё содержимое разошлось с хэшем заморозки; удалённый файл - тоже расхождение. */
+function changedFrozen(active) {
+  const root = dirname(active.volnaDir);
+  return readFrozen(active.volnaDir, active.task)
+    .filter((e) => {
+      try {
+        return fileHash(readFileSync(join(root, ...e.path.split("/")))) !== e.sha;
+      } catch {
+        return true;
+      }
+    })
+    .map((e) => e.path);
+}
 
 /**
  * Каталог, в котором реально выполнится git: последний `cd <путь>` перед ним, иначе каталог

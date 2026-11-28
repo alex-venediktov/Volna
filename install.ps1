@@ -179,7 +179,8 @@ $ignoreEntries = @(
     '.env',
     '.env.local',
     '.volna/state.json',
-    '.volna/journal/',
+    '.volna/journal/*',
+    '!.volna/journal/specs/',
     '.volna/feedback.md',
     '.volna/project.local.md'
 )
@@ -189,6 +190,10 @@ $existing = if (Test-Path -LiteralPath $gitignore) {
 } else { @() }
 
 $missing = $ignoreEntries | Where-Object { $existing -notcontains $_ }
+# Старое правило на каталог целиком не даёт вернуть спецификации: git не заходит в исключённый каталог
+if ($existing -contains '.volna/journal/') {
+    Write-Warn 'в .gitignore правило .volna/journal/ - удалить его: спецификации .volna/journal/specs/ коммитятся'
+}
 if ($missing.Count -eq 0) {
     Write-Skip 'все нужные правила уже есть'
 } else {

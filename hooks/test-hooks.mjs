@@ -1083,5 +1083,82 @@ open: []
     extractCore("## Ядро\n- одно\n### подраздел\n- два\n") === "- одно\n### подраздел\n- два");
 }
 
+// --- 12. Заморозка тестов после red --------------------------------------------
+{
+  const { createHash } = await import("node:crypto");
+  const sha = (text) => createHash("sha256").update(text, "utf8").digest("hex");
+  const specsDir = join(volnaDir, "journal", "specs");
+  const specFile = join(specsDir, "TASK-21571.spec.md");
+  const frozenFile = join(sandbox, "tests", "a.test.mjs");
+  const freeFile = join(sandbox, "tests", "b.test.mjs");
+  const BODY = "export const a = 1;\n";
+  mkdirSync(specsDir, { recursive: true });
+  mkdirSync(join(sandbox, "tests"), { recursive: true });
+  writeFileSync(frozenFile, BODY, "utf8");
+  writeFileSync(freeFile, "export const b = 1;\n", "utf8");
+  writeFileSync(specFile, `---
+task: 21571
+red: 2026-07-25 13:00
+frozen:
+  - "tests/a.test.mjs ${sha(BODY)}"
+---
+
+# 21571 - спецификация
+
+## Критерии
+
+- AC-21571.1 · клапан рисуется при зеркале
+
+## Кейсы
+
+- TC-21571.1 · from AC-21571.1 · must · unit
+  given: зеркальное изделие
+  when: расчёт
+  then: клапан есть
+
+## Разморозка
+`, "utf8");
+  const edit = (tool, file) => run("gate.mjs", { cwd: sandbox, hook_event_name: "PreToolUse", tool_name: tool,
+    tool_input: { file_path: file } });
+  const commit = () => run("gate.mjs", { cwd: sandbox, hook_event_name: "PreToolUse", tool_name: "Bash",
+    tool_input: { command: "git commit -m x" } });
+  const logged = "\n## implement · итерация 1 · 2026-07-25 13:00\n**что:** правка\n**сделано:** собрано\n";
+
+  write("implement", { sections: logged });
+  for (const tool of ["Edit", "Write", "MultiEdit"]) {
+    const g = edit(tool, frozenFile);
+    const d = decision(g);
+    check(`заморозка: ${tool} замороженного файла - deny`, d.permissionDecision === "deny", g.out || "(вывод hook пуст)");
+    check(`заморозка: отказ ${tool} называет volna-spec thaw`,
+      (d.permissionDecisionReason || "").includes("volna-spec thaw"), g.out || "(вывод hook пуст)");
+  }
+
+  const free = edit("Edit", freeFile);
+  check("заморозка: Edit незамороженного файла - гейт молчит", free.out === "" && free.code === 0, free.out);
+
+  write("implement", { muted: true, sections: logged });
+  const muted = edit("Edit", frozenFile);
+  check("заморозка: глушение задачи заморозку не снимает", decision(muted).permissionDecision === "deny", muted.out || "(вывод hook пуст)");
+
+  write("implement", { sections: logged });
+  const clean = commit();
+  check("заморозка: commit при нетронутых замороженных файлах - гейт молчит", clean.out === "" && clean.code === 0, clean.out);
+
+  writeFileSync(frozenFile, "export const a = 2;\n", "utf8");
+  const changed = commit();
+  const dc = decision(changed);
+  check("заморозка: commit с изменённым после red файлом - deny", dc.permissionDecision === "deny", changed.out || "(вывод hook пуст)");
+  check("заморозка: отказ commit называет изменённый файл",
+    /tests[\\/]a\.test\.mjs/.test(dc.permissionDecisionReason || ""), changed.out || "(вывод hook пуст)");
+
+  rmSync(specFile, { force: true });
+  const noSpec = edit("Edit", frozenFile);
+  check("заморозка: задача без файла спецификации - гейт молчит на Edit", noSpec.out === "" && noSpec.code === 0, noSpec.out);
+
+  rmSync(specsDir, { recursive: true, force: true });
+  rmSync(join(sandbox, "tests"), { recursive: true, force: true });
+  write("implement");
+}
+
 console.log(failures === 0 ? "\nВСЕ ПРОВЕРКИ ПРОЙДЕНЫ" : `\nПРОВАЛОВ: ${failures}`);
 process.exit(failures === 0 ? 0 : 1);

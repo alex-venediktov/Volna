@@ -7,6 +7,7 @@
  */
 import { readFileSync, readdirSync, existsSync, statSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
+import { createHash } from "node:crypto";
 
 /** Прочитать JSON события с stdin. Пустой или битый вход - пустой объект. */
 export async function readHookInput() {
@@ -275,6 +276,41 @@ export function readJournal(volnaDir, taskId) {
     } catch { /* не критично */ }
   }
   return { path, logPath, fm, sections, mtimeMs, text, logText };
+}
+
+/** Файл спецификации задачи: коммитится, в отличие от журнала (`references/spec-red.md`). */
+export function specPath(volnaDir, taskId) {
+  return join(volnaDir, "journal", "specs", `TASK-${taskId}.spec.md`);
+}
+
+/** Хэш содержимого файла для заморозки после red: sha256 hex от байтов (строка - в utf8). */
+export function fileHash(content) {
+  return createHash("sha256").update(content).digest("hex");
+}
+
+/**
+ * Замороженные после red файлы задачи: [{path, sha}] из строк `frozen` frontmatter спецификации,
+ * путь - от корня репозитория через `/`. Спецификации нет или она не читается - пустой список.
+ */
+export function readFrozen(volnaDir, taskId, read = (p) => readFileSync(p, "utf8")) {
+  let text;
+  try {
+    text = read(specPath(volnaDir, taskId));
+  } catch {
+    return [];
+  }
+  if (text == null) return [];
+  return frozenEntries(parseFrontmatter(String(text)).frozen);
+}
+
+/** Строки `<путь> <sha256>` списка frozen в пары; строка без хэша - пропускается. */
+export function frozenEntries(list) {
+  const out = [];
+  for (const item of Array.isArray(list) ? list : []) {
+    const m = /^(.+?)\s+([0-9a-f]{64})$/i.exec(String(item).trim());
+    if (m) out.push({ path: m[1].replace(/\\/g, "/"), sha: m[2].toLowerCase() });
+  }
+  return out;
 }
 
 /**

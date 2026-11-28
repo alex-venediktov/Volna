@@ -24,10 +24,11 @@ argument-hint: [путь к рабочему репозиторию]
    - `.volna/project.md` из `skills/volna-flow/templates/project.template.md`;
    - `.env` из `.env.example` «Волны».
 3. **Дополни `.gitignore`** правилами: `.env`, `.env.local`, `.volna/state.json`,
-   `.volna/journal/`, `.volna/feedback.md`, `.volna/project.local.md`. Уже присутствующие не
-   дублируй. Правило на каталог `journal/` покрывает и логи в `journal/logs/` — отдельного
-   правила для них не нужно. `.volna/wiki/` и `.volna/project.md` **коммитятся** — в игнор не
-   добавлять. Вика вынесена из `.volna/` (корень задан в её `SCHEMA.md`) — проверь игнор по
+   `.volna/journal/*`, `!.volna/journal/specs/`, `.volna/feedback.md`, `.volna/project.local.md`.
+   Уже присутствующие не дублируй. `journal/*` покрывает и логи в `journal/logs/`, а спецификации
+   задач (`journal/specs/`) коммитятся; старое правило `.volna/journal/` замени этой парой: из
+   игнорируемого каталога `!` файл не возвращает. `.volna/wiki/` и `.volna/project.md`
+   **коммитятся** — в игнор не добавлять. Вика вынесена из `.volna/` (корень задан в её `SCHEMA.md`) — проверь игнор по
    новому пути: при переносе правила за каталогом не следуют.
 4. **Заполни профиль — первым делом, вопросами человеку.** Секция `## Профиль` в
    `.volna/project.md` решает, какие шаги в этом проекте вообще существуют, поэтому спроси её

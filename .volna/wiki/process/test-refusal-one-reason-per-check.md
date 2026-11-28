@@ -17,7 +17,7 @@
 **источник:**
 - `bin/test-volna-task.mjs:208` — `await refuse("родитель с переходом вверх, ведущим к настоящему журналу", base(), ["add", "x/../TASK-260929-root", "--slug", "ok-slug", "--title", "Т", "--goal", "Г"]);`
 - `bin/test-volna-task.mjs:262` — `const climbing = { ...snap(), [STATE]: "{}", [J("260929-first-step")]: setField(w.fs.get(J("260929-first-step")), "parent", "x/../TASK-260929-root") };`
-- `hooks/lib/volna-state.mjs:552` — `return Boolean(id) && !/[\\/]/.test(id) && !id.includes("..");`
+- `hooks/lib/volna-state.mjs:588` — `return Boolean(id) && !/[\\/]/.test(id) && !id.includes("..");`
 
 **проверено:** 2026-09-29
 

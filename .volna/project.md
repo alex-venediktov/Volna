@@ -33,6 +33,7 @@
 | тесты общего CLI трекера | `node bin/test-volna-tracker.mjs` |
 | тесты шлюза task-tracker | `node bin/test-volna-tt.mjs` |
 | тесты замера расхода задачи | `node bin/test-volna-cost.mjs` |
+| тесты спецификации и заморозки | `node bin/test-volna-spec.mjs` |
 | линт документации репозитория | `node bin/volna-doc.mjs lint` |
 | замер стоимости компонентов | `claude plugin details volna@volna` |
 | замер расхода живой задачи по этапам | `node bin/volna-cost.mjs <задача>` |

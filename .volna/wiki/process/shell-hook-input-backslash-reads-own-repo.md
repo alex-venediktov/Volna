@@ -18,8 +18,8 @@
 `hooks/test-hooks.mjs`. Признак подмены - в выводе hook стоит id задачи, которой в песочнице нет.
 
 **источник:**
-- `hooks/lib/volna-state.mjs:17` — `return raw ? JSON.parse(raw) : {};`
-- `hooks/lib/volna-state.mjs:31` — `let dir = resolve(startDir || process.cwd());`
+- `hooks/lib/volna-state.mjs:18` — `return raw ? JSON.parse(raw) : {};`
+- `hooks/lib/volna-state.mjs:32` — `let dir = resolve(startDir || process.cwd());`
 
 **проверено:** 2026-09-29
 
