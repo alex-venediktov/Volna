@@ -11,7 +11,8 @@
  *   volna-wiki index [--fix]             пересобрать указатели (без --fix - показать план)
  *   volna-wiki route «слова задачи»      какой узел указателя открыть под эту задачу
  *   volna-wiki lint [--json] [--all]     структурные проверки; --all снимает лимит на объём
- *   volna-wiki verify [--fix]            сверка якорей с источниками; --fix правит номера строк
+ *   volna-wiki verify [--fix]            сверка якорей с источниками; --fix правит якоря и ставит «проверить»
+ *   volna-wiki where <запись|путь#Символ>  текущий путь:строка якоря, вычисленный при чтении
  *   volna-wiki stats                     счётчики, пороги, доля проверенных
  *   volna-wiki pairs                     записи с общим предметом: вход смысловой сверки
  *   volna-wiki flatten [--fix]           выпрямить раскладку: узлы из каталогов в имена файлов
@@ -23,7 +24,8 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULTS, isIndexFile, loadSchema, readRecords, unparsedLocators, verifyAnchor, walkFiles } from "../lib/wiki.mjs";
+import { DEFAULTS, decodeSource, field, isIndexFile, loadSchema, locatorOf, readRecords, resolveReferencePath, unparsedLocators, verifyAnchor, walkFiles } from "../lib/wiki.mjs";
+import { findSymbol } from "../lib/wiki-symbol.mjs";
 import { lint, formatFindings, ERROR } from "../lib/wiki-lint.mjs";
 import { planIndexes, planRoute, planPlacement } from "../lib/wiki-index.mjs";
 import { parseLegacyIndex, planFlatten, planMigration } from "../lib/wiki-migrate.mjs";
@@ -43,6 +45,7 @@ reference_roots:
   - root: "."
     prefix: ""
     drift_window: 40
+    frozen: false
 limits:
   record_lines: 20
   record_lines_hard: 40
@@ -63,10 +66,14 @@ checks:
 \`lib/foo.mjs:12\` сверяется без настройки. Эталон за пределами репозитория добавляется своей
 строкой с \`prefix\`.
 
+\`frozen: false\` - корень живой: локатор \`путь#Символ\` (у документа \`путь#заголовок\`), номер
+строки не хранится, \`verify --fix\` его не правит. Замороженному эталону - \`frozen: true\` и
+\`путь:строка\`; корень без признака сверяется как замороженный.
+
 ## Единица хранения
 
 Одна запись - один вывод. Заголовок записи это утверждение, а не тема. В разделах с кодовым
-признаком обязателен блок источников, и каждый локатор несёт номер строки и дословную цитату.
+признаком обязателен блок источников, и каждый локатор несёт место и дословную цитату.
 
 ## Раскладка
 
@@ -212,7 +219,11 @@ export async function run(argv, deps = {}) {
     log("\nмаршруты, начиная с ближайшего:");
     for (const r of routes) log(`  ${String(r.count).padStart(3)} зап.  ${r.rel}\n           ${r.subjects.join(", ")}`);
     log("\nближайшие записи:");
-    for (const h of hits.slice(0, 8)) log(`  ${h.at}`);
+    // Записи, чья цитата пропала из живого источника, человек видит первыми
+    const top = hits.slice(0, 8);
+    const flagged = top.filter((h) => h.r.has("проверить"));
+    for (const h of flagged) log(`  ${h.at}  · проверить ${field(h.r.body, "проверить") ?? ""}`.trimEnd());
+    for (const h of top) if (!flagged.includes(h)) log(`  ${h.at}`);
     return 0;
   }
 
@@ -268,21 +279,38 @@ export async function run(argv, deps = {}) {
   }
 
   if (command === "verify") {
-    const counts = { "точно": 0, "точно, фрагмент": 0, "сдвинулось": 0, "не найдено": 0, "файла нет": 0, "короткий фрагмент": 0, "корень не объявлен": 0 };
+    const counts = { "точно": 0, "точно, фрагмент": 0, "точно, по файлу": 0, "сдвинулось": 0, "вне символа": 0, "символ не найден": 0, "не найдено": 0, "файла нет": 0, "короткий фрагмент": 0, "корень не объявлен": 0 };
     const problems = [];
     const moves = [];
+    const marks = [];
     let total = 0;
+    let lostLive = 0;
     for (const r of records) {
       for (const a of r.anchors) {
-        if (a.line == null) continue;
-        total++;
         const v = verifyAnchor(a, schema, deps);
+        if (v.verdict === "не код") continue;
+        total++;
         counts[v.verdict] = (counts[v.verdict] ?? 0) + 1;
         const at = `${r.rel}#${r.anchor}`;
-        if (v.verdict === "сдвинулось") { moves.push({ r, a, to: v.line }); problems.push(`СДВИГ ${v.line - a.line > 0 ? "+" : ""}${v.line - a.line}  ${at}  ${a.path}:${a.line} -> :${v.line}`); }
-        else if (v.verdict === "не найдено") problems.push(`НЕ НАЙДЕНО  ${at}  ${a.path}:${a.line}\n    ожидалось: ${a.quote}\n    на строке: ${v.actual}${v.candidates?.length ? `\n    цитата в файле на строках: ${v.candidates.join(", ")} - выбрать вручную` : ""}`);
+        const loc = locatorOf(a);
+        if (v.verdict === "сдвинулось") {
+          // На живом корне номер не правится: локатор переходит в символ, а без символа - в путь
+          const to = v.live ? (v.symbol ? `${a.path}#${v.symbol}` : a.path) : `${a.path}:${v.line}`;
+          moves.push({ r, a, to });
+          problems.push(`СДВИГ ${v.line - a.line > 0 ? "+" : ""}${v.line - a.line}  ${at}  ${loc} -> ${v.live ? to : `:${v.line}`}`);
+        } else if (v.verdict === "не найдено" && v.live && !v.candidates?.length) {
+          lostLive++;
+          marks.push({ r, a });
+          problems.push(`ПРОВЕРИТЬ  ${at}  ${loc} - цитаты в живом источнике нет, вывод мог устареть\n    ожидалось: ${a.quote}`);
+        } else if (v.verdict === "не найдено" && v.live) {
+          // Цитата есть, но в нескольких местах: вывод жив, неоднозначно только место
+          lostLive++;
+          problems.push(`НЕОДНОЗНАЧНО  ${at}  ${loc} - цитата в файле на строках ${v.candidates.join(", ")}: назвать символ, путь#Символ`);
+        } else if (v.verdict === "не найдено") problems.push(`НЕ НАЙДЕНО  ${at}  ${loc}\n    ожидалось: ${a.quote}${a.line != null ? `\n    на строке: ${v.actual}` : ""}${v.candidates?.length ? `\n    цитата в файле на строках: ${v.candidates.join(", ")} - выбрать вручную` : ""}`);
+        else if (v.verdict === "вне символа") problems.push(`ВНЕ СИМВОЛА  ${at}  ${loc} - цитата на строке ${v.line}, не в теле символа`);
+        else if (v.verdict === "символ не найден") problems.push(`СИМВОЛ НЕ НАЙДЕН  ${at}  ${loc} - цитата на строке ${v.line}`);
         else if (v.verdict === "файла нет") problems.push(`НЕТ ФАЙЛА  ${at}  ${a.path}`);
-        else if (v.verdict === "короткий фрагмент") problems.push(`КОРОТКИЙ ФРАГМЕНТ  ${at}  ${a.path}:${a.line} (${v.length} симв., строка целиком не совпала)`);
+        else if (v.verdict === "короткий фрагмент") problems.push(`КОРОТКИЙ ФРАГМЕНТ  ${at}  ${loc} (${v.length} симв., строка целиком не совпала)`);
         else if (v.verdict === "корень не объявлен") problems.push(`КОРЕНЬ НЕ ОБЪЯВЛЕН  ${at}  ${a.path} - дописать reference_roots в SCHEMA.md`);
       }
     }
@@ -299,14 +327,22 @@ export async function run(argv, deps = {}) {
       for (const u of unparsed) log(`  ${u}`);
     }
     if (problems.length) { log(""); for (const p of problems) log(p); }
-    if (flags.fix && moves.length) {
+    // Корень без признака сверяется как замороженный, на живом коде это шум номеров в git
+    const unflagged = (schema.reference_roots ?? []).filter((r) => r.frozen === undefined);
+    if (unflagged.length) {
+      log(`\nкорни без признака frozen сверяются как замороженные: ${unflagged.map((r) => r.prefix || r.root).join(", ")} - живому коду дописать frozen: false`);
+    }
+    // Пометка ставится один раз: запись, уже ждущая человека, второй строки не получает
+    const toMark = marks.filter((m) => !m.r.has("проверить"));
+    if (flags.fix && (moves.length || toMark.length)) {
       const readFile = deps.readFile ?? ((p) => readFileSync(p, "utf8"));
+      const now = deps.now ? deps.now() : new Date();
+      const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
       const byFile = new Map();
-      for (const m of moves) {
-        if (!byFile.has(m.r.path)) byFile.set(m.r.path, []);
-        byFile.get(m.r.path).push(m);
-      }
-      for (const [path, ms] of byFile) {
+      const slot = (path) => { if (!byFile.has(path)) byFile.set(path, { moves: [], marks: [] }); return byFile.get(path); };
+      for (const m of moves) slot(m.r.path).moves.push(m);
+      for (const m of toMark) slot(m.r.path).marks.push(m);
+      for (const [path, { moves: ms, marks: mk }] of byFile) {
         // один проход по исходному тексту: замена по очереди приняла бы уже переписанный номер за свой
         const queue = new Map();
         for (const m of ms) {
@@ -314,17 +350,67 @@ export async function run(argv, deps = {}) {
           if (!queue.has(key)) queue.set(key, []);
           queue.get(key).push(m.to);
         }
-        const text = readFile(path).replace(/`([^`\n]+?):(\d+)`/g, (tok, p, n) => {
+        let text = readFile(path).replace(/`([^`\n]+?):(\d+)`/g, (tok, p, n) => {
           const to = queue.get(`${p}:${n}`)?.shift();
-          return to === undefined ? tok : `\`${p}:${to}\``;
+          return to === undefined ? tok : `\`${to}\``;
         });
+        if (mk.length) {
+          const lines = text.split("\n");
+          const marked = new Set();
+          for (const m of mk) {
+            const head = `- \`${locatorOf(m.a)}\``;
+            // Поиск с заголовка своей секции: тот же локатор с той же цитатой бывает и в соседней
+            const from = m.r.sectioned ? Math.max(0, lines.findIndex((l) => l.trim() === `## ${m.r.heading}`)) : 0;
+            const k = lines.findIndex((l, i) => i >= from && !marked.has(i) && l.startsWith(head) && l.includes(m.a.quote));
+            if (k < 0 || marked.has(`${m.r.rel}#${m.r.anchor}`)) continue;
+            lines.splice(k + 1, 0, `**проверить:** ${day}`);
+            marked.add(k);
+            marked.add(`${m.r.rel}#${m.r.anchor}`);
+          }
+          text = lines.join("\n");
+        }
         write(path, text);
       }
-      log(`\nномера строк поправлены: ${moves.length}`);
+      if (moves.length) log(`\nякоря поправлены: ${moves.length}`);
+      if (toMark.length) log(`записи помечены «проверить»: ${new Set(toMark.map((m) => `${m.r.rel}#${m.r.anchor}`)).size}`);
       return 0;
     }
-    const bad = counts["не найдено"] + counts["файла нет"] + counts["корень не объявлен"];
-    return bad ? 1 : (counts["сдвинулось"] + counts["короткий фрагмент"] ? 2 : 0);
+    const bad = counts["не найдено"] - lostLive + counts["файла нет"] + counts["корень не объявлен"];
+    const warn = counts["сдвинулось"] + counts["короткий фрагмент"] + counts["вне символа"] + counts["символ не найден"] + lostLive;
+    return bad ? 1 : (warn ? 2 : 0);
+  }
+
+  if (command === "where") {
+    const target = (args ?? []).join(" ").trim();
+    if (!target) { err("нужна запись или локатор: volna-wiki where reference/x.md | путь#Символ"); return 3; }
+    // Номер строки нигде не хранится: он вычисляется при каждом вопросе
+    const recs = records.filter((r) => r.rel === target || `${r.rel}#${r.anchor}` === target || r.rel.split("/").pop() === target);
+    if (recs.length) {
+      let missing = 0;
+      for (const r of recs) {
+        for (const a of r.anchors) {
+          const v = verifyAnchor(a, schema, deps);
+          if (v.verdict === "не код") continue;
+          // Строка найдена, но не там, где обещает локатор, - вердикт называется рядом с номером
+          const note = ["вне символа", "символ не найден", "сдвинулось"].includes(v.verdict) ? `  [${v.verdict}]` : "";
+          if (v.line != null) log(`${a.path}:${v.line}  <- ${locatorOf(a)}  (${r.rel}#${r.anchor})${note}`);
+          else { missing++; log(`${locatorOf(a)}: ${v.verdict}  (${r.rel}#${r.anchor})`); }
+        }
+      }
+      return missing ? 1 : 0;
+    }
+    const m = /^(.+?)(?:#([^#/]+))?$/.exec(target);
+    const resolved = resolveReferencePath(schema, m[1]);
+    if (!resolved) { err(`корень не объявлен для ${m[1]}`); return 1; }
+    const readBuf = deps.readBuf ?? ((p) => readFileSync(p));
+    let text;
+    try { text = decodeSource(readBuf(join(resolved.root, resolved.rel))); } catch { log(`${m[1]}: файла нет`); return 1; }
+    // Путь без символа: файл на месте, вычислять нечего, кроме начала
+    if (!m[2]) { log(`${m[1]}:1`); return 0; }
+    const hits = findSymbol(text, m[1], m[2]);
+    if (!hits.length) { log(`${target}: символ не найден`); return 1; }
+    for (const s of hits) log(`${m[1]}:${s.line}  <- ${s.qname} (строки ${s.line}-${s.end})`);
+    return 0;
   }
 
   if (command === "lint") {
@@ -444,6 +530,7 @@ function usage() {
     "  place «текст записи»      куда положить новый вывод: узел иерархии или новый",
     "  lint [--json] [--all]     структурные проверки записей и файлов",
     "  verify [--fix]            сверка якорей с источниками",
+    "  where <запись|путь#Символ>  текущий путь:строка якоря",
     "  stats                     счётчики, типы, пороги",
     "  pairs                     кандидаты на смысловую сверку: общий предмет у разных записей",
     "  flatten [--fix]           выпрямить раскладку: узлы из каталогов переезжают в имена файлов",

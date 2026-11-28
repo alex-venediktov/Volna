@@ -10,6 +10,7 @@ import { parseYamlSubset, loadSchema, slug, field, parseAnchors, unparsedLocator
 import { lint } from "../lib/wiki-lint.mjs";
 import { planIndexes, planRoute, planPlacement, axisName, keywords } from "../lib/wiki-index.mjs";
 import { parseLegacyIndex, planFlatten, planMigration, sectionForZone } from "../lib/wiki-migrate.mjs";
+import { symbolsOf, findSymbol, enclosingSymbol } from "../lib/wiki-symbol.mjs";
 
 let failures = 0;
 function check(name, cond, detail = "") {
@@ -602,6 +603,383 @@ check("узел без описания в topics блокирует выпря�
 const flattenAmb = planFlatten({ files: [{ rel: "reference/ui/tabs-of-mine.md", text: "# Б\n" }], schema: { topics: TOPICS } });
 check("имя, съедающее уровень, блокирует выпрямление", flattenAmb.blocked && flattenAmb.ambiguous.length === 1,
   JSON.stringify(flattenAmb.ambiguous));
+
+// --- якоря по символу и заголовку, признак frozen, пометка "проверить", указатели без счётчиков
+const TC = "TC-261128-wiki-symbol-anchors";
+const nrm = (p) => String(p).replace(/\\/g, "/");
+// Исключение внутри проверки превращается в её FAIL, остальные проверки идут дальше
+const safe = (fn) => { try { return fn(); } catch (e) { return { error: e?.message ?? String(e) }; } };
+const safeAsync = async (fn) => { try { return await fn(); } catch (e) { return { error: e?.message ?? String(e) }; } };
+const schemaText = (roots) => `# Соглашения
+
+\`\`\`yaml
+sections:
+  reference: {code: true}
+limits:
+  quote_min_chars: 15
+  index_file_lines: 300
+reference_roots:
+${roots}
+\`\`\`
+`;
+const ROOT_PLAIN = '  - {prefix: "Ref/", root: "/ref", encoding: auto, drift_window: 40}';
+const ROOT_LIVE = '  - {prefix: "Ref/", root: "/ref", encoding: auto, drift_window: 40, frozen: false}';
+const ROOT_FROZEN = '  - {prefix: "Ref/", root: "/ref", encoding: auto, drift_window: 40, frozen: true}';
+const ROOT_LIB = '  - {prefix: "lib/", root: "/src", encoding: auto, drift_window: 40, frozen: false}';
+const schemaOf = (roots) => loadSchema("/w/wiki", { readFile: () => schemaText(roots) });
+
+// Корпус с одной записью и одним источником: запись пишется в written и читается оттуда же
+function symDeps({ roots = ROOT_PLAIN, rec = REC, src = SOURCE, recs = null } = {}) {
+  const written = {};
+  const out = [];
+  const files = recs ?? { "/w/wiki/reference/left-view/scale.md": rec };
+  return {
+    written, out,
+    cwd: "/w",
+    exists: (p) => nrm(p).includes("/w/wiki"),
+    listFiles: () => Object.keys(files),
+    readFile: (p) => {
+      const n = nrm(p);
+      if (n.endsWith("SCHEMA.md")) return schemaText(roots);
+      if (n in files) return written[n] ?? files[n];
+      throw new Error(`нет файла ${n}`);
+    },
+    readBuf: (p) => {
+      const n = nrm(p);
+      if (n.endsWith("/Unit.pas")) return Buffer.from(src, "utf8");
+      throw new Error(`нет файла ${n}`);
+    },
+    write: (p, t) => { written[nrm(p)] = t; },
+    log: (s) => out.push(String(s)),
+    err: (s) => out.push(String(s)),
+    now: () => new Date(2026, 10, 28),
+  };
+}
+
+const recWith = (locator) => `# Вид слева: масштаб
+
+**раздел:** reference · **тема:** вид слева · **проверено:** 2026-08-02
+
+## Масштаб ограничен так, что компонент не шире пятидесяти точек
+
+**тип:** ограничение · **предмет:** масштаб вида · **этапы:** analyze, implement
+
+**вывод:** после расчёта масштаба он пересчитывается, если компонент вышел шире порога.
+
+**источник:**
+${locator}
+`;
+const REC_SHIFT = recWith("- `Ref/Unit.pas:3` - `MLeftView:=KompDicke/50;`");
+// Цитата уехала с третьей строки на пятую и стоит в теле процедуры TA.Calc
+const SRC_IN_PROC = ["unit Unit;", "implementation", "procedure TA.Calc;", "begin", "  MLeftView:=KompDicke/50;", "end;", "end."].join("\n");
+// Цитата уехала на пятую строку вне всякого символа
+const SRC_NO_PROC = ["unit Unit;", "implementation", "", "", "  MLeftView:=KompDicke/50;", "end."].join("\n");
+
+// parseAnchors: путь#Символ, путь без строки, путь:строка
+const pa1 = safe(() => parseAnchors("- `lib/a.mjs#Job.run` - «return total;»")[0]);
+check(`якорь путь#Символ разобран в путь и символ без строки (${TC}.1)`,
+  pa1?.path === "lib/a.mjs" && pa1?.symbol === "Job.run" && pa1?.line === null && pa1?.quote === "return total;", JSON.stringify(pa1));
+const pa2 = safe(() => parseAnchors("- `docs/X.md` - «Текст абзаца целиком»")[0]);
+check(`локатор без строки и символа разобран в путь с line и symbol null (${TC}.1)`,
+  pa2?.path === "docs/X.md" && pa2?.symbol === null && pa2?.line === null, JSON.stringify(pa2));
+const pa3 = safe(() => parseAnchors("- `Ref/Unit.pas:3` - `x:=1;`")[0]);
+check(`локатор путь:строка по-прежнему даёт номер строки и symbol null (${TC}.1)`,
+  pa3?.path === "Ref/Unit.pas" && pa3?.line === 3 && pa3?.symbol === null, JSON.stringify(pa3));
+
+// Символы mjs-файла и сверка якоря по символу метода
+const JS_SRC = [
+  "export function total(a) {", //  1
+  "  return a + 1;", //              2
+  "}", //                            3
+  "", //                             4
+  "class Job {", //                  5
+  "  run() {", //                    6
+  "    return this.sum + 1;", //     7
+  "  }", //                          8
+  "}", //                            9
+  "", //                            10
+  "function other() {", //          11
+  "  const marker = \"цитата из функции other\";", // 12
+  "}", //                           13
+].join("\n");
+const jsDeps = (src = JS_SRC) => ({ readBuf: (p) => { const n = nrm(p); if (n.endsWith("/src/a.mjs")) return Buffer.from(src, "utf8"); throw new Error(`нет файла ${n}`); } });
+const jsSyms = safe(() => symbolsOf(JS_SRC, "lib/a.mjs"));
+const symAt = (list, q) => (Array.isArray(list) ? list.find((s) => s.qname === q)?.line : undefined);
+check(`symbolsOf в mjs находит функцию, класс и метод на своих строках (${TC}.2)`,
+  symAt(jsSyms, "total") === 1 && symAt(jsSyms, "Job") === 5 && symAt(jsSyms, "Job.run") === 6,
+  JSON.stringify(jsSyms));
+const libSchema = safe(() => schemaOf(ROOT_LIB));
+const vJob = safe(() => verifyAnchor({ path: "lib/a.mjs", line: null, symbol: "Job.run", quote: "return this.sum + 1;" }, libSchema, jsDeps()));
+check(`цитата в теле метода по якорю Job.run - точно с текущей строкой цитаты (${TC}.2)`,
+  vJob?.verdict === "точно" && vJob?.line === 7, JSON.stringify(vJob));
+
+// findSymbol по языкам: C#, Pascal, Python, markdown; начало и конец тела
+const CS_SRC = [
+  "namespace N", //                  1
+  "{", //                            2
+  "    public class ExportJob", //   3
+  "    {", //                        4
+  "        public void Run()", //    5
+  "        {", //                    6
+  "            var x = 1;", //       7
+  "        }", //                    8
+  "        public int Count { get; set; }", // 9
+  "    }", //                       10
+  "}", //                           11
+].join("\n");
+const PAS_SRC = [
+  "unit U;", //                                         1
+  "implementation", //                                  2
+  "procedure TDrawingDM.SetItemError(AIdx: Integer);", // 3
+  "begin", //                                           4
+  "  FErr := AIdx;", //                                 5
+  "end;", //                                            6
+  "procedure TDrawingDM.Clear;", //                     7
+  "begin", //                                           8
+  "end;", //                                            9
+].join("\n");
+const PY_SRC = [
+  "class A:", //               1
+  "    def go(self):", //      2
+  "        return 1", //       3
+  "    def stop(self):", //    4
+  "        return 2", //       5
+  "def free():", //            6
+  "    pass", //               7
+].join("\n");
+const MD_SRC = [
+  "# Заголовок", //    1
+  "", //               2
+  "## Раздел один", // 3
+  "текст", //          4
+  "### Подраздел", //  5
+  "ещё", //            6
+  "## Раздел два", //  7
+  "конец", //          8
+].join("\n");
+const one = (text, path, name) => safe(() => findSymbol(text, path, name));
+const span = (hits) => (Array.isArray(hits) && hits.length === 1 ? `${hits[0].line}-${hits[0].end}` : JSON.stringify(hits));
+const fCs = one(CS_SRC, "src/Export.cs", "ExportJob.Run");
+check(`C#: метод ExportJob.Run найден один раз, тело до следующего члена класса (${TC}.3)`, span(fCs) === "5-8", span(fCs));
+const fPas = one(PAS_SRC, "Ref/U.pas", "TDrawingDM.SetItemError");
+check(`Pascal: процедура TDrawingDM.SetItemError найдена один раз, тело до следующей процедуры (${TC}.3)`, span(fPas) === "3-6", span(fPas));
+const fPy = one(PY_SRC, "src/a.py", "A.go");
+check(`Python: метод A.go найден один раз, тело до следующего def того же отступа (${TC}.3)`, span(fPy) === "2-3", span(fPy));
+const fMd = one(MD_SRC, "docs/X.md", "раздел-один");
+check(`markdown: заголовок раздел-один найден один раз, тело включает подраздел (${TC}.3)`, span(fMd) === "3-6", span(fMd));
+
+// Якорь по символу без точного попадания: вне символа, символ не найден, не найдено, файла нет
+const OTHER_Q = "const marker = \"цитата из функции other\";";
+const vOut = safe(() => verifyAnchor({ path: "lib/a.mjs", line: null, symbol: "total", quote: OTHER_Q }, libSchema, jsDeps()));
+check(`цитата в файле, но вне тела названного символа - вне символа (${TC}.4)`, vOut?.verdict === "вне символа", JSON.stringify(vOut));
+const vGone = safe(() => verifyAnchor({ path: "lib/a.mjs", line: null, symbol: "gone", quote: OTHER_Q }, libSchema, jsDeps()));
+check(`символа нет, цитата в файле есть - символ не найден (${TC}.4)`, vGone?.verdict === "символ не найден", JSON.stringify(vGone));
+const vMiss = safe(() => verifyAnchor({ path: "lib/a.mjs", line: null, symbol: "total", quote: "такой строки в файле нет совсем" }, libSchema, jsDeps()));
+check(`якорь по символу с цитатой, которой нет в файле - не найдено (${TC}.4)`, vMiss?.verdict === "не найдено", JSON.stringify(vMiss));
+const vNoFile = safe(() => verifyAnchor({ path: "lib/none.mjs", line: null, symbol: "total", quote: "return a + 1;" }, libSchema, jsDeps()));
+check(`якорь по символу на несуществующий файл - файла нет (${TC}.4)`, vNoFile?.verdict === "файла нет", JSON.stringify(vNoFile));
+
+// Локатор без строки и символа: поиск цитаты по файлу и счёт якорей verify
+const plainSchema = safe(() => schemaOf(ROOT_PLAIN));
+const vFile = safe(() => verifyAnchor({ path: "Ref/Unit.pas", line: null, symbol: null, quote: "MLeftView:=KompDicke/50;" }, plainSchema, fakeDeps()));
+check(`локатор без строки - точно, по файлу с номером строки цитаты (${TC}.5)`,
+  vFile?.verdict === "точно, по файлу" && vFile?.line === 3, JSON.stringify(vFile));
+const vFileMiss = safe(() => verifyAnchor({ path: "Ref/Unit.pas", line: null, symbol: null, quote: "такой цитаты в файле нет вовсе" }, plainSchema, fakeDeps()));
+check(`локатор без строки с цитатой, которой нет в файле - не найдено (${TC}.5)`, vFileMiss?.verdict === "не найдено", JSON.stringify(vFileMiss));
+const dCount = symDeps({ rec: REC.replace("`Ref/Unit.pas:3`", "`Ref/Unit.pas`") });
+await safeAsync(() => run(["verify", "--root", "/w/wiki"], dCount));
+check(`verify считает локатор без строки якорем кода (${TC}.5)`,
+  dCount.out.some((l) => l.includes("якорей кода: 3")), dCount.out.join(" | "));
+
+// Живой корень: сдвиг путь:строка переписывается в путь#<объемлющий символ>
+check(`resolveReferencePath отдаёт frozen false у корня с frozen: false (${TC}.6)`,
+  safe(() => resolveReferencePath(schemaOf(ROOT_LIVE), "Ref/Unit.pas"))?.frozen === false,
+  JSON.stringify(safe(() => resolveReferencePath(schemaOf(ROOT_LIVE), "Ref/Unit.pas"))));
+check(`enclosingSymbol называет процедуру, в теле которой стоит строка (${TC}.6)`,
+  safe(() => enclosingSymbol(SRC_IN_PROC, "Ref/Unit.pas", 5)) === "TA.Calc",
+  JSON.stringify(safe(() => enclosingSymbol(SRC_IN_PROC, "Ref/Unit.pas", 5))));
+const dLiveFix = symDeps({ roots: ROOT_LIVE, rec: REC_SHIFT, src: SRC_IN_PROC });
+await safeAsync(() => run(["verify", "--root", "/w/wiki", "--fix"], dLiveFix));
+const liveFixed = Object.values(dLiveFix.written)[0] ?? "";
+check(`на живом корне --fix переписывает сдвиг в путь#символ с прежней цитатой (${TC}.6)`,
+  liveFixed.includes("`Ref/Unit.pas#TA.Calc` - `MLeftView:=KompDicke/50;`"),
+  liveFixed.split("\n").filter((l) => l.includes("Unit.pas")).join(" | ") || "(не записано)");
+check(`на живом корне --fix не пишет новый номер строки (${TC}.6)`,
+  Boolean(liveFixed) && !liveFixed.includes("Ref/Unit.pas:5") && !liveFixed.includes("Ref/Unit.pas:3"),
+  liveFixed.split("\n").filter((l) => l.includes("Unit.pas")).join(" | ") || "(не записано)");
+
+// Живой корень, цитата вне всякого символа: локатор становится путём без строки
+const dLiveBare = symDeps({ roots: ROOT_LIVE, rec: REC_SHIFT, src: SRC_NO_PROC });
+await safeAsync(() => run(["verify", "--root", "/w/wiki", "--fix"], dLiveBare));
+const bareFixed = Object.values(dLiveBare.written)[0] ?? "";
+check(`на живом корне без объемлющего символа --fix пишет путь без номера и символа (${TC}.7)`,
+  bareFixed.includes("- `Ref/Unit.pas` - `MLeftView:=KompDicke/50;`") && !/Ref\/Unit\.pas[:#]/.test(bareFixed),
+  bareFixed.split("\n").filter((l) => l.includes("Unit.pas")).join(" | ") || "(не записано)");
+
+// Замороженный корень: --fix правит номер строки, как раньше
+check(`resolveReferencePath отдаёт frozen true у корня с frozen: true и без признака (${TC}.8)`,
+  safe(() => resolveReferencePath(schemaOf(ROOT_FROZEN), "Ref/Unit.pas"))?.frozen === true &&
+  safe(() => resolveReferencePath(schemaOf(ROOT_PLAIN), "Ref/Unit.pas"))?.frozen === true,
+  JSON.stringify([safe(() => resolveReferencePath(schemaOf(ROOT_FROZEN), "Ref/Unit.pas")), safe(() => resolveReferencePath(schemaOf(ROOT_PLAIN), "Ref/Unit.pas"))]));
+const dFrozenFix = symDeps({ roots: ROOT_FROZEN, rec: REC_SHIFT, src: SRC_IN_PROC });
+await safeAsync(() => run(["verify", "--root", "/w/wiki", "--fix"], dFrozenFix));
+const frozenFixed = Object.values(dFrozenFix.written)[0] ?? "";
+check(`на замороженном корне --fix пишет новый номер строки без символа (${TC}.8)`,
+  frozenFixed.includes("`Ref/Unit.pas:5` - `MLeftView:=KompDicke/50;`") && !frozenFixed.includes("Ref/Unit.pas#"),
+  frozenFixed.split("\n").filter((l) => l.includes("Unit.pas")).join(" | ") || "(не записано)");
+
+// Живой корень, цитаты нет: предупреждение и одна пометка "проверить" после двух --fix
+const REC_LOST = recWith("- `Ref/Unit.pas:3` - `такой цитаты в файле нет вовсе`");
+const dLostLive = symDeps({ roots: ROOT_LIVE, rec: REC_LOST });
+const lostLiveCode = await safeAsync(() => run(["verify", "--root", "/w/wiki"], dLostLive));
+check(`не найдено на живом корне - предупреждение, код 2, без --fix ничего не записано (${TC}.9)`,
+  lostLiveCode === 2 && Object.keys(dLostLive.written).length === 0,
+  `${JSON.stringify(lostLiveCode)} ${Object.keys(dLostLive.written).join(",")}`);
+const dLostFix = symDeps({ roots: ROOT_LIVE, rec: REC_LOST });
+await safeAsync(() => run(["verify", "--root", "/w/wiki", "--fix"], dLostFix));
+await safeAsync(() => run(["verify", "--root", "/w/wiki", "--fix"], dLostFix));
+const lostText = Object.values(dLostFix.written)[0] ?? "";
+const lostLines = lostText.split("\n");
+const markAt = lostLines.indexOf("**проверить:** 2026-11-28");
+check(`два --fix подряд ставят ровно одну пометку проверить с датой (${TC}.9)`,
+  (lostText.match(/\*\*проверить:\*\* 2026-11-28/g) ?? []).length === 1, lostText || "(не записано)");
+check(`пометка проверить стоит отдельной строкой сразу после локатора (${TC}.9)`,
+  markAt > 0 && lostLines[markAt - 1].startsWith("- `Ref/Unit.pas"), lostText || "(не записано)");
+
+// Корень без признака, цитаты нет: ошибка, запись не трогается (поведение прежнее)
+const dLostPlain = symDeps({ roots: ROOT_PLAIN, rec: REC_LOST });
+const lostPlainCode = await safeAsync(() => run(["verify", "--root", "/w/wiki"], dLostPlain));
+const lostPlainFix = await safeAsync(() => run(["verify", "--root", "/w/wiki", "--fix"], dLostPlain));
+check(`не найдено на корне без признака - ошибка, код 1 с --fix и без (${TC}.10)`,
+  lostPlainCode === 1 && lostPlainFix === 1, JSON.stringify([lostPlainCode, lostPlainFix]));
+check(`на корне без признака --fix запись с ненайденной цитатой не пишет (${TC}.10)`,
+  Object.keys(dLostPlain.written).length === 0, Object.keys(dLostPlain.written).join(","));
+
+// verify называет корни без признака frozen и молчит, когда признак есть
+const dNoFlag = symDeps({ roots: ROOT_PLAIN });
+await safeAsync(() => run(["verify", "--root", "/w/wiki"], dNoFlag));
+const dWithFlag = symDeps({ roots: ROOT_LIVE });
+await safeAsync(() => run(["verify", "--root", "/w/wiki"], dWithFlag));
+const namesFrozen = (out) => out.some((l) => l.includes("frozen") && l.includes("Ref/"));
+check(`verify называет корень без frozen строкой вывода, а корень с признаком - нет (${TC}.11)`,
+  namesFrozen(dNoFlag.out) && !namesFrozen(dWithFlag.out),
+  `без признака: ${dNoFlag.out.join(" | ")} || с признаком: ${dWithFlag.out.join(" | ")}`);
+
+// where: вычисленный путь:строка для записи и для локатора, ненайденное - код 1
+const REC_SYM = recWith("- `Ref/Unit.pas#TA.Calc` - `MLeftView:=KompDicke/50;`");
+const dWhereRec = symDeps({ roots: ROOT_LIVE, rec: REC_SYM, src: SRC_IN_PROC });
+const whereRecCode = await safeAsync(() => run(["where", "reference/left-view/scale.md", "--root", "/w/wiki"], dWhereRec));
+check(`where по записи печатает путь:строка цитаты, код 0 (${TC}.12)`,
+  whereRecCode === 0 && dWhereRec.out.some((l) => l.includes("Ref/Unit.pas:5")),
+  `${JSON.stringify(whereRecCode)} ${dWhereRec.out.join(" | ")}`);
+const dWhereLoc = symDeps({ roots: ROOT_LIVE, rec: REC_SYM, src: SRC_IN_PROC });
+const whereLocCode = await safeAsync(() => run(["where", "Ref/Unit.pas#TA.Calc", "--root", "/w/wiki"], dWhereLoc));
+check(`where по локатору путь#Символ печатает строку начала процедуры, код 0 (${TC}.12)`,
+  whereLocCode === 0 && dWhereLoc.out.some((l) => l.includes("Ref/Unit.pas:3")),
+  `${JSON.stringify(whereLocCode)} ${dWhereLoc.out.join(" | ")}`);
+const dWhereMiss = symDeps({ roots: ROOT_LIVE, rec: REC_SYM, src: SRC_IN_PROC });
+const whereMissCode = await safeAsync(() => run(["where", "Ref/Unit.pas#Нет", "--root", "/w/wiki"], dWhereMiss));
+check(`where по несуществующему символу - код 1 (${TC}.12)`, whereMissCode === 1, JSON.stringify(whereMissCode));
+check(`where отвечает по записи и локатору, не записав ни одного файла (${TC}.12)`,
+  whereRecCode === 0 && whereLocCode === 0 &&
+  [dWhereRec, dWhereLoc, dWhereMiss].every((d) => Object.keys(d.written).length === 0),
+  `${JSON.stringify([whereRecCode, whereLocCode])} ${[dWhereRec, dWhereLoc, dWhereMiss].flatMap((d) => Object.keys(d.written)).join(",")}`);
+
+// route: запись с пометкой "проверить" стоит первой и с самой пометкой
+const REC_ROUTE = `# Вид слева: масштаб
+
+**раздел:** reference · **тема:** вид слева · **проверено:** 2026-08-02
+
+## Альфа ограничение
+
+**тип:** ограничение · **предмет:** масштаб вида · **этапы:** analyze
+
+**вывод:** первая запись темы.
+
+**источник:**
+- \`Ref/Unit.pas:3\` - \`MLeftView:=KompDicke/50;\`
+
+## Бета ограничение
+
+**тип:** ограничение · **предмет:** масштаб вида · **этапы:** analyze
+
+**вывод:** вторая запись темы.
+
+**источник:**
+- \`Ref/Unit.pas:5\` - \`razriv:=8;\`
+**проверить:** 2026-11-28
+`;
+const dRoute = symDeps({ roots: ROOT_LIVE, rec: REC_ROUTE });
+await safeAsync(() => run(["route", "масштаб", "вида", "--root", "/w/wiki"], dRoute));
+const betaAt = dRoute.out.findIndex((l) => l.includes("#бета-ограничение") && l.includes("проверить"));
+const alphaAt = dRoute.out.findIndex((l) => l.includes("#альфа-ограничение"));
+check(`route называет запись с пометкой проверить раньше остальных и с пометкой (${TC}.13)`,
+  betaAt >= 0 && alphaAt >= 0 && betaAt < alphaAt, dRoute.out.join(" | "));
+
+// Указатели без счётчиков: новая запись одного этапа меняет один лист
+const idxRow = (node, n, subject, type, stage) => ({
+  rel: `reference/${node}/${n}.md`, section: "reference", node: `reference/${node}`, heading: `Вывод ${node} ${n}`,
+  anchor: `вывод-${node}-${n}`, subject, type, stages: [stage],
+});
+const idxSubjects = ["масштаб вида", "высота вида", "шаг размеров"];
+const idxTypes = ["ограничение", "порядок", "гейт"];
+const idxBase = [];
+for (const node of ["left", "down"]) for (let i = 0; i < 6; i++) {
+  idxBase.push(idxRow(node, i, idxSubjects[i % 3], idxTypes[i % 3], i % 2 ? "implement" : "analyze"));
+}
+const idxSchema = { ...schema, limits: { ...schema.limits, index_file_lines: 8 } };
+const idxBefore = safe(() => planIndexes(idxBase, idxSchema));
+const idxAfter = safe(() => planIndexes([...idxBase, idxRow("left", 9, "новый предмет", "расхождение", "analyze")], idxSchema));
+const idxTexts = [...(idxBefore.files ?? []), ...(idxAfter.files ?? [])].map((f) => f.text).join("\n");
+check(`строки узлов указателя без счётчиков узел · N и ×N (${TC}.14)`,
+  Boolean(idxBefore.files?.length) && !/узел · \d/.test(idxTexts) && !idxTexts.includes("×"),
+  idxTexts.split("\n").filter((l) => /узел · \d|×/.test(l)).join(" | "));
+const beforeMap = new Map((idxBefore.files ?? []).map((f) => [f.rel, f.text]));
+const idxChanged = (idxAfter.files ?? []).filter((f) => beforeMap.get(f.rel) !== f.text).map((f) => f.rel);
+check(`новая запись одного этапа с редкими предметом и типом меняет только лист своего этапа (${TC}.14)`,
+  idxBefore.sharded?.includes("reference") && idxChanged.length === 1 && idxChanged[0] === "reference/INDEX--analyze.md",
+  idxChanged.join(","));
+
+// Локатор путь#Символ в кодовом разделе lint принимает, # в каталоге символом не становится, битый путь#Символ назван
+const recCs = { ...records[0], anchors: parseAnchors("- `Ref/A.cs#Job.Run` - `var x = 1;`") };
+const k009 = lint({ records: [recCs], files, schema }).filter((f) => f.code === "K009");
+check("lint не требует номера строки у локатора путь#Символ в кодовом разделе (TC.17)", k009.length === 0, JSON.stringify(k009));
+const hashDir = parseAnchors("- `src/C#/Foo.cs:12` - «abc def ghi jkl mno»")[0];
+check("каталог с # в пути остаётся путём, номер строки разобран (TC.17)",
+  hashDir?.path === "src/C#/Foo.cs" && hashDir?.line === 12 && hashDir?.symbol === null, JSON.stringify(hashDir));
+check("битый локатор путь#Символ назван неразобранным (TC.17)", unparsedLocators("- `a.cs#Run` цитата без кавычек").length === 1,
+  JSON.stringify(unparsedLocators("- `a.cs#Run` цитата без кавычек")));
+
+// Конструктор C# - свой символ, свойство в одну строку - тело в одну строку, const скрипта без export - не символ
+const CTOR_SRC = ["public class Job", "{", "    public Job(int x)", "    {", "        Log(\"ctor body line\");", "    }",
+  "    public string Name { get; set; }", "}"].join("\n");
+const ctorSyms = symbolsOf(CTOR_SRC, "B.cs").map((s) => `${s.qname} ${s.line}-${s.end}`);
+check("конструктор C# - символ со своим телом, свойство - тело в одну строку (TC.18)",
+  ctorSyms.includes("Job.Job 3-6") && ctorSyms.includes("Job.Name 7-7") && enclosingSymbol(CTOR_SRC, "B.cs", 5) === "Job.Job",
+  JSON.stringify(ctorSyms));
+const scriptSyms = symbolsOf(["const swapped = 1;", "check(\"x\", swapped);", "export const API = 2;"].join("\n"), "t.mjs").map((s) => s.qname);
+check("const скрипта без export символом не становится, экспорт - становится (TC.18)",
+  !scriptSyms.includes("swapped") && scriptSyms.includes("API"), JSON.stringify(scriptSyms));
+
+// Живой корень, цитата за окном стоит в файле дважды: неоднозначно, без пометки "проверить"
+const DUP_SRC = ["unit Unit;", "begin", "  log(\"same line text here\");", "  x;", "  y;", "  log(\"same line text here\");"]
+  .concat(Array(70).fill("  filler")).join("\n");
+const REC_DUP = recWith("- `Ref/Unit.pas:70` - `log(\"same line text here\");`");
+const dDup = symDeps({ roots: ROOT_LIVE, rec: REC_DUP, src: DUP_SRC });
+const dupCode = await safeAsync(() => run(["verify", "--root", "/w/wiki"], dDup));
+const dDupFix = symDeps({ roots: ROOT_LIVE, rec: REC_DUP, src: DUP_SRC });
+await safeAsync(() => run(["verify", "--root", "/w/wiki", "--fix"], dDupFix));
+check("неоднозначная цитата на живом корне: кандидаты названы, код 2, пометки нет (TC.19)",
+  dupCode === 2 && dDup.out.some((l) => l.includes("НЕОДНОЗНАЧНО") && l.includes("3, 6")) &&
+  !Object.values(dDupFix.written).some((t) => t.includes("**проверить:**")),
+  `${JSON.stringify(dupCode)} ${dDup.out.join(" | ")}`);
+
+// Команда со слэшем в обратных кавычках - не путь: вердикт "не код", в счёт якорей не входит
+const vCmd = verifyAnchor({ path: "node bin/x.mjs verify", line: null, symbol: null, quote: "что угодно длинное" }, schema, fakeDeps());
+const dCmd = symDeps({ rec: REC.replace("- `Ref/Unit.pas:5` — `razriv:=8;`", "- `node bin/x.mjs verify` — `razriv:=8;`") });
+await safeAsync(() => run(["verify", "--root", "/w/wiki"], dCmd));
+check("локатор-команда со слэшем - не код и вне счёта якорей (TC.20)",
+  vCmd.verdict === "не код" && dCmd.out.some((l) => l.includes("якорей кода: 2")), `${vCmd.verdict} ${dCmd.out.join(" | ")}`);
 
 console.log(`\n${failures ? `ПРОВАЛОВ: ${failures}` : "все проверки пройдены"}`);
 process.exit(failures ? 1 : 0);

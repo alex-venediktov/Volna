@@ -14,8 +14,8 @@
 якоря допускает пробелы в пути.
 
 **источник:**
-- `bin/volna-wiki.mjs:317` — `const text = readFile(path).replace(`
-- `bin/test-volna-wiki.mjs:426` — `check("verify --fix: якоря, переехавшие навстречу, не меняются номерами",`
+- `bin/volna-wiki.mjs#run` — `let text = readFile(path).replace(`
+- `bin/test-volna-wiki.mjs` — `check("verify --fix: якоря, переехавшие навстречу, не меняются номерами",`
 
 **проверено:** 2026-11-28
 
