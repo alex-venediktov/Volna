@@ -15,8 +15,9 @@
  *
  * Подагенты (`<сессия>/subagents/agent-<id>.jsonl`) идут в таблицу секций одной колонкой и
  * отдельной таблицей по строке на каждого: тип и модель из `agent-<id>.meta.json`, секция старта,
- * контекст первого хода в окне и самый большой, доля чтения кэша во вводе. По ней замеряется прогон
- * детей: свежий подагент против форка и заходов (правило контекстов - SKILL.md volna-flow).
+ * контекст первого хода в окне, на входе в implement (самый большой в секциях до первой секции
+ * implement журнала задачи; на ребёнке - сколько исполнитель набрал на intake-plan) и самый
+ * большой, доля чтения кэша во вводе. По ней замеряется прогон детей (правило - SKILL.md volna-flow).
  *
  * Коды возврата: 0 сделано, 1 отказ (нет журнала, нет меток), 3 сбой (нет каталога логов).
  */
@@ -47,7 +48,7 @@ export function logSections(logText) {
   const out = [];
   for (const m of String(logText ?? "").matchAll(re)) {
     const iter = /итерация[ \t]+(\d+)/.exec(m[2]);
-    out.push({ label: iter ? `${m[1]}·${iter[1]}` : m[1], at: parseStamp(m[3]) });
+    out.push({ label: iter ? `${m[1]}·${iter[1]}` : m[1], stage: m[1], at: parseStamp(m[3]) });
   }
   return out;
 }
@@ -90,10 +91,12 @@ export function attribute(sections, turns, from, until, agentMeta = new Map()) {
   const ordered = [];
   for (const s of sections.filter((x) => x.at != null).sort((a, b) => a.at - b.at)) {
     const prev = ordered[ordered.length - 1];
-    if (prev && prev.at === s.at) prev.label += ` + ${s.label}`;
-    else ordered.push({ ...s });
+    if (prev && prev.at === s.at) { prev.label += ` + ${s.label}`; prev.implement ||= s.stage === "implement"; }
+    else ordered.push({ ...s, implement: s.stage === "implement" });
   }
   const rows = ordered.map((s) => row(s.label));
+  // Строки раньше первой строки с implement - вход в implement; implement нет -> -1, меры нет.
+  const firstImpl = ordered.findIndex((s) => s.implement);
   const after = row("после записи");
   const seen = new Set();
   const sessions = new Map();
@@ -113,12 +116,13 @@ export function attribute(sections, turns, from, until, agentMeta = new Map()) {
       if (!a) {
         const meta = agentMeta.get(key) ?? {};
         a = { agent: t.agent, session: t.session, type: meta.agentType ?? "?", model: meta.model ?? "?",
-          description: meta.description ?? "", section: r.label, turns: 0, start: ctx, context: 0,
-          input: 0, cacheWrite: 0, cacheRead: 0, output: 0 };
+          description: meta.description ?? "", section: r.label, turns: 0, start: ctx, beforeImplement: null,
+          context: 0, input: 0, cacheWrite: 0, cacheRead: 0, output: 0 };
         agents.set(key, a);
       }
       a.turns++;
       a.context = Math.max(a.context, ctx);
+      if (i >= 0 && i < firstImpl) a.beforeImplement = Math.max(a.beforeImplement ?? 0, ctx);
       a.input += t.input;
       a.cacheWrite += t.cacheWrite;
       a.cacheRead += t.cacheRead;
@@ -172,10 +176,11 @@ function align(cells, left = [0]) {
 
 /** Таблица подагентов: строка на подагента, описание из meta.json - последней колонкой. */
 export function agentTable(agents) {
-  const head = ["подагент", "тип", "модель", "секция", "ходов", "контекст старт", "контекст макс", "чтение кэша", "токенов", "описание"];
+  const head = ["подагент", "тип", "модель", "секция", "ходов", "первый ход", "до implement", "контекст макс", "чтение кэша", "токенов", "описание"];
   const line = (a) => [a.agent.replace(/^agent-/, "").slice(0, 8), a.type, a.model, a.section, String(a.turns),
-    fmt(a.start), fmt(a.context), `${Math.round(a.cacheShare * 100)}%`, fmt(a.tokens), a.description.slice(0, 48)];
-  return align([head, ...agents.map(line)], [0, 1, 2, 3, 9]);
+    fmt(a.start), a.beforeImplement == null ? "-" : fmt(a.beforeImplement), fmt(a.context),
+    `${Math.round(a.cacheShare * 100)}%`, fmt(a.tokens), a.description.slice(0, 48)];
+  return align([head, ...agents.map(line)], [0, 1, 2, 3, 10]);
 }
 
 export async function run(argv, deps = {}) {
@@ -265,7 +270,7 @@ export async function run(argv, deps = {}) {
     log("");
     log(`подагенты: ${agents.length}`);
     for (const l of agentTable(agents)) log(l);
-    log("контекст старт - ввод первого хода подагента; чтение кэша - доля чтения кэша во всём его вводе; секция - где он начал");
+    log("первый ход - его ввод; до implement - самый большой контекст в секциях до первой секции implement журнала задачи; чтение кэша - доля во всём вводе; секция - где он начал");
   }
   if (skipped) log(`записей assistant без usage или времени пропущено: ${skipped}`);
   return 0;

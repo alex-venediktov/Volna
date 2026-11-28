@@ -197,5 +197,72 @@ check("число коротко: 950, 18.9k, 2.18M", fmt(950) === "950" && fmt(
     && lines.some((l) => l.startsWith("итого")) && lines.some((l) => l.includes("сессии в окне: 1")), lines.join("\n"));
 }
 
+// контекст подагента до implement
+{
+  // ход с контекстом ровно n: всё в чтении кэша
+  const ctx = (id, h, m, n) => turn(id, h, m, 0, { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: n });
+  const IMPL = `# лог
+
+## intake · итерация 1 · 2026-10-25 10:05
+## analyze · итерация 1 · 2026-10-25 10:20
+## plan · итерация 1 · 2026-10-25 10:30
+## implement · итерация 1 · 2026-10-25 10:40
+## implement · итерация 2 · 2026-10-25 10:50
+`;
+  const X = [ctx("x1", 10, 2, 27_000), ctx("x2", 10, 15, 90_000), ctx("x3", 10, 25, 120_000), ctx("x4", 10, 28, 110_000),
+    ctx("x5", 10, 35, 150_000), ctx("x6", 10, 45, 200_000)].join("\n");
+  const main = { [join(DIR, "s1.jsonl")]: turn("a", 10, 1, 0) };
+  const agent = (j, name) => j.agents?.find((a) => a.agent === name);
+
+  const h1 = harness({ ...main, [join(DIR, "s1", "subagents", "agent-x.jsonl")]: X }, { log: IMPL });
+  const x1 = agent((await h1.go()).json(), "agent-x");
+  check("до implement - самый большой контекст подагента в строках раньше первой implement, первый ход и максимум прежние",
+    x1?.beforeImplement === 120_000 && x1?.start === 27_000 && x1?.context === 200_000, JSON.stringify(x1));
+
+  const h2 = harness({ ...main, [join(DIR, "s1", "subagents", "agent-x.jsonl")]: [ctx("x1", 10, 2, 27_000), ctx("x2", 10, 15, 90_000), ctx("x3", 10, 25, 120_000)].join("\n") });
+  const x2 = agent((await h2.go()).json(), "agent-x");
+  check("нет секции implement в логе - до implement null", x2 !== undefined && x2?.beforeImplement === null, JSON.stringify(x2));
+
+  const h3 = harness({ ...main, [join(DIR, "s1", "subagents", "agent-x.jsonl")]: X,
+    [join(DIR, "s1", "subagents", "agent-y.jsonl")]: [ctx("y1", 10, 35, 60_000), ctx("y2", 10, 45, 80_000)].join("\n") }, { log: IMPL });
+  const j3 = (await h3.go()).json();
+  check("подагент, начавший на implement, - до implement null, начавший раньше - число",
+    agent(j3, "agent-y") !== undefined && agent(j3, "agent-y")?.beforeImplement === null && agent(j3, "agent-x")?.beforeImplement === 120_000, JSON.stringify(j3.agents));
+
+  const MERGED = `# лог
+
+## analyze · итерация 1 · 2026-10-25 10:20
+## plan · итерация 1 · 2026-10-25 10:30
+## implement · итерация 1 · 2026-10-25 10:30
+`;
+  const h4 = harness({ ...main, [join(DIR, "s1", "subagents", "agent-x.jsonl")]: [ctx("x1", 10, 15, 90_000), ctx("x2", 10, 29, 130_000)].join("\n") }, { log: MERGED });
+  const x4 = agent((await h4.go()).json(), "agent-x");
+  check("implement одной минутой с plan забирает её ходы - до implement только строки раньше", x4?.beforeImplement === 90_000, JSON.stringify(x4));
+
+  const FIRST = `# лог
+
+## implement · итерация 1 · 2026-10-25 10:30
+## implement · итерация 2 · 2026-10-25 10:40
+`;
+  const h5 = harness({ ...main, [join(DIR, "s1", "subagents", "agent-x.jsonl")]: ctx("x1", 10, 10, 50_000) }, { log: FIRST });
+  const x5 = agent((await h5.go()).json(), "agent-x");
+  check("журнал начат с implement - строк раньше нет, до implement null", x5 !== undefined && x5?.beforeImplement === null, JSON.stringify(x5));
+
+  const t = harness({ ...main, [join(DIR, "s1", "subagents", "agent-x.jsonl")]: [ctx("x1", 10, 2, 27_000), ctx("x3", 10, 25, 120_000), ctx("x6", 10, 45, 200_000)].join("\n"),
+    [join(DIR, "s1", "subagents", "agent-y.jsonl")]: ctx("y1", 10, 35, 60_000) }, { log: IMPL });
+  const lines = [];
+  t.deps.log = (s) => lines.push(s);
+  const code = await run([ID], t.deps);
+  const head = lines.find((l) => l.startsWith("подагент ")) ?? "";
+  const xl = lines.find((l) => l.startsWith("x ")) ?? "";
+  const yl = lines.find((l) => l.startsWith("y ")) ?? "";
+  check("текстовый вывод: колонки «первый ход», «до implement», «контекст макс» вместо «контекст старт»",
+    code === 0 && head.includes("первый ход") && head.includes("до implement") && head.includes("контекст макс") && !head.includes("контекст старт"), head);
+  check("текстовый вывод: до implement - число у начавшего раньше, «-» у начавшего на implement",
+    xl.split(/\s+/).includes(fmt(120_000)) && yl.split(/\s+/).includes("-"), `${xl} | ${yl}`);
+  check("текстовый вывод: пояснение под таблицей называет «до implement»",
+    lines.some((l) => l !== head && l.includes("до implement")), lines.join("\n"));
+}
+
 console.log(failures ? `\nПРОВАЛЕНО: ${failures}` : "\nВСЕ ПРОВЕРКИ ПРОЙДЕНЫ");
 process.exit(failures ? 1 : 0);
