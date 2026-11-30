@@ -5,5 +5,5 @@
 | Куда | Вид | Предмет | Тип | Этапы | Описание |
 |---|---|---|---|---|---|
 | [process](process/INDEX.md) | узел | выбор версии внешнего API, детекторы аномалий кода, клиент MCP по HTTP | ограничение, побочный эффект, направление | analyze, spec, plan, implement, advocate, unit-tests, capture | - |
-| [project](project/INDEX.md) | узел | правка поиска и её проверка, бюджеты объёма документации, замер always-on и on-invoke | направление, ограничение, приём | spec, plan, implement, advocate, unit-tests, capture, deliver, intake | - |
+| [project](project/INDEX.md) | узел | правка поиска и её проверка, бюджеты объёма документации, замер always-on и on-invoke | направление, ограничение, приём | analyze, spec, plan, implement, advocate, unit-tests, capture, deliver, intake | - |
 | [volna](volna/INDEX.md) | узел | метки времени в журнале, подагенты во флоу, профиль проекта | договорённость, ограничение, порядок | analyze, spec, plan, implement, advocate, unit-tests, visual, capture, deliver, close, cleanup, intake | - |

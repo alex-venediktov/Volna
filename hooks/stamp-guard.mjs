@@ -42,7 +42,7 @@ await runQuietly(async () => {
 function afterWrite(input) {
   const file = String(input.tool_input?.file_path || "");
   if (!isJournalFile(file)) return null;
-  // Глушение уважается: /volna:off просили о тишине, а это сопровождение, а не защита необратимого
+  // Глушение уважается: muted в state.json просит тишины, а это сопровождение, а не защита необратимого
   const volnaDir = findVolnaDir(input.cwd);
   if (volnaDir && readState(volnaDir).muted) return null;
   return stampAhead(readFileSync(file, "utf8"));
