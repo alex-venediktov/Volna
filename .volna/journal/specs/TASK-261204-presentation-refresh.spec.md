@@ -83,8 +83,8 @@ frozen:
   source: docs/research/usage-stats.md · "| активных часов по меткам | около 1 400 |"
 - F-261204-presentation-refresh.9 · секций в логах 17 172, журналы 41,8 МБ
   source: docs/research/usage-stats.md · "| секций в логах итераций | 17 172 |"
-- F-261204-presentation-refresh.10 · задачи по месяцам начала: 44, 52, 151, 525, 520, 62 (декабрь - четыре дня), первая 2026-07-24
-  source: docs/research/usage-stats.md · "| декабрь 2026, четыре дня | 62 |"
+- F-261204-presentation-refresh.10 · первая задача заведена 2026-07-24
+  source: docs/research/usage-stats.md · "| первая задача | 2026-07-24 |"
 - F-261204-presentation-refresh.11 · задачи по проектам: 386, 374, 128, 107, 91, 45, 43, 34, 30, 25 и 91 у остальных; ниже шести первых строк - 15 репозиториев с задачами, 223 задачи (сумма строк таблицы)
   source: docs/research/usage-stats.md · "| проект 1 | нет | 386 | 594 |"
 - F-261204-presentation-refresh.12 · секции по этапам - все 13 строк таблицы «Секции лога по этапам», от implement 2 481 до fixtures 19
@@ -135,7 +135,7 @@ frozen:
   source: docs/research/usage-stats.md · "| проект 6, порт по эталону Delphi | tfs | 45 | 940 |"
 - F-261204-presentation-refresh.35 · якорь записи вики ставится на символ кода
   source: docs/DECISIONS.md · "Якоря вики по символу на живом корне"
-- F-261204-presentation-refresh.36 · доля задач с этапом: capture 84 %, advocate 80 %, unit-tests 60 %, visual 39 %, fixtures 1 %
+- F-261204-presentation-refresh.36 · доля задач, где этап был (хотя бы одна секция в логе): intake 97 %, analyze 94 %, close 93 %, spec 89 %, cleanup 87 %, implement 86 %, capture 84 %, deliver 82 %, advocate 80 %, plan 80 %, unit-tests 60 %, visual 39 %, fixtures 1 %
   source: docs/research/usage-stats.md · "| capture | 1 135 | 84 % |"
 - F-261204-presentation-refresh.37 · лог итераций вырастает до десятков килобайт, возврат к задаче - чтение файла состояния размером с экран
   source: skills/volna-flow/SKILL.md · "вырастает до десятков килобайт"
@@ -192,11 +192,11 @@ frozen:
   thesis: три вымышленных профиля и обезличенный порт по эталону показывают, какие шаги исчезают
   facts: нет
 - N-261204-presentation-refresh.14 · Статистика использования: объём
-  thesis: 1 354 задачи в 21 репозитории за июль-декабрь 2026, 95 % дошли до конца
-  facts: F-261204-presentation-refresh.1, F-261204-presentation-refresh.2, F-261204-presentation-refresh.3, F-261204-presentation-refresh.4, F-261204-presentation-refresh.5, F-261204-presentation-refresh.8, F-261204-presentation-refresh.10, F-261204-presentation-refresh.11
+  thesis: 1 354 задачи в 21 репозитории с июля 2026, 95 % дошли до конца; доли задач по этапам
+  facts: F-261204-presentation-refresh.1, F-261204-presentation-refresh.2, F-261204-presentation-refresh.3, F-261204-presentation-refresh.4, F-261204-presentation-refresh.5, F-261204-presentation-refresh.8, F-261204-presentation-refresh.10, F-261204-presentation-refresh.11, F-261204-presentation-refresh.36
 - N-261204-presentation-refresh.15 · Статистика использования: что внутри
   thesis: секции по этапам показывают цикл implement-advocate; вики и журналы копятся попутно
-  facts: F-261204-presentation-refresh.12, F-261204-presentation-refresh.6, F-261204-presentation-refresh.7, F-261204-presentation-refresh.9, F-261204-presentation-refresh.14, F-261204-presentation-refresh.36
+  facts: F-261204-presentation-refresh.12, F-261204-presentation-refresh.6, F-261204-presentation-refresh.7, F-261204-presentation-refresh.9, F-261204-presentation-refresh.14
 - N-261204-presentation-refresh.16 · Цена и честные ограничения
   thesis: постоянная цена около 2,2 тыс. токенов, расход задачи меряет volna-cost; ограничения названы
   facts: F-261204-presentation-refresh.13, F-261204-presentation-refresh.30, F-261204-presentation-refresh.25, F-261204-presentation-refresh.14, F-261204-presentation-refresh.4, F-261204-presentation-refresh.38, F-261204-presentation-refresh.39

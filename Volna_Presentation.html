@@ -934,8 +934,9 @@ open:
 <section class="slide" id="s14" data-n="14 / 17">
   <!-- N-261204-presentation-refresh.14 -->
   <h2>Статистика использования: объём</h2>
+  <!-- F-261204-presentation-refresh.10 -->
   <p class="lead">Срез на 4 декабря 2026 года: все каталоги <code>.volna</code> на машине одного
-  разработчика, проекты обезличены. Метод и полные таблицы лежат в
+  разработчика, задачи с 24 июля 2026 года, проекты обезличены. Метод и полные таблицы лежат в
   <code>docs/research/usage-stats.md</code>.</p>
 
   <div class="tiles">
@@ -951,23 +952,37 @@ open:
 
   <div class="cols">
     <div>
-      <!-- F-261204-presentation-refresh.10 -->
-      <h3>Задачи по месяцу начала</h3>
+      <!-- F-261204-presentation-refresh.36 -->
+      <h3>Доля задач, где этап был</h3>
       <div class="bars">
-        <div class="bar-row"><span class="lbl">июль</span>
-          <span class="bar-track"><i class="bar-fill" style="width:8%"></i></span><span class="val">44</span></div>
-        <div class="bar-row"><span class="lbl">август</span>
-          <span class="bar-track"><i class="bar-fill" style="width:10%"></i></span><span class="val">52</span></div>
-        <div class="bar-row"><span class="lbl">сентябрь</span>
-          <span class="bar-track"><i class="bar-fill" style="width:29%"></i></span><span class="val">151</span></div>
-        <div class="bar-row"><span class="lbl">октябрь</span>
-          <span class="bar-track"><i class="bar-fill" style="width:100%"></i></span><span class="val">525</span></div>
-        <div class="bar-row"><span class="lbl">ноябрь</span>
-          <span class="bar-track"><i class="bar-fill" style="width:99%"></i></span><span class="val">520</span></div>
-        <div class="bar-row"><span class="lbl">декабрь, четыре дня</span>
-          <span class="bar-track"><i class="bar-fill mut" style="width:12%"></i></span><span class="val">62</span></div>
+        <div class="bar-row"><span class="lbl">intake</span>
+          <span class="bar-track"><i class="bar-fill" style="width:97%"></i></span><span class="val">97 %</span></div>
+        <div class="bar-row"><span class="lbl">analyze</span>
+          <span class="bar-track"><i class="bar-fill" style="width:94%"></i></span><span class="val">94 %</span></div>
+        <div class="bar-row"><span class="lbl">close</span>
+          <span class="bar-track"><i class="bar-fill" style="width:93%"></i></span><span class="val">93 %</span></div>
+        <div class="bar-row"><span class="lbl">spec</span>
+          <span class="bar-track"><i class="bar-fill" style="width:89%"></i></span><span class="val">89 %</span></div>
+        <div class="bar-row"><span class="lbl">cleanup</span>
+          <span class="bar-track"><i class="bar-fill" style="width:87%"></i></span><span class="val">87 %</span></div>
+        <div class="bar-row"><span class="lbl">implement</span>
+          <span class="bar-track"><i class="bar-fill" style="width:86%"></i></span><span class="val">86 %</span></div>
+        <div class="bar-row"><span class="lbl">capture</span>
+          <span class="bar-track"><i class="bar-fill" style="width:84%"></i></span><span class="val">84 %</span></div>
+        <div class="bar-row"><span class="lbl">deliver</span>
+          <span class="bar-track"><i class="bar-fill" style="width:82%"></i></span><span class="val">82 %</span></div>
+        <div class="bar-row"><span class="lbl">advocate</span>
+          <span class="bar-track"><i class="bar-fill" style="width:80%"></i></span><span class="val">80 %</span></div>
+        <div class="bar-row"><span class="lbl">plan</span>
+          <span class="bar-track"><i class="bar-fill" style="width:80%"></i></span><span class="val">80 %</span></div>
+        <div class="bar-row"><span class="lbl">unit-tests</span>
+          <span class="bar-track"><i class="bar-fill" style="width:60%"></i></span><span class="val">60 %</span></div>
+        <div class="bar-row"><span class="lbl">visual</span>
+          <span class="bar-track"><i class="bar-fill" style="width:39%"></i></span><span class="val">39 %</span></div>
+        <div class="bar-row"><span class="lbl">fixtures</span>
+          <span class="bar-track"><i class="bar-fill" style="width:1%"></i></span><span class="val">1 %</span></div>
       </div>
-      <p class="small">Первая задача заведена 24 июля 2026 года.</p>
+      <p class="small">Задача считается, если в её логе есть хотя бы одна секция этапа.</p>
     </div>
     <div>
       <!-- F-261204-presentation-refresh.11 -->
@@ -1039,11 +1054,8 @@ open:
       <ul>
         <li><b>секций implement почти вдвое больше, чем intake</b>: доработка кода открывает
             новую итерацию, а за ней снова идёт advocate;</li>
-        <!-- F-261204-presentation-refresh.36 -->
-        <li><b>capture прошли 84 % задач</b>, advocate — 80 %: опыт и проверка решения
-            проходятся у четырёх задач из пяти;</li>
-        <li><b>unit-tests — 60 %, visual — 39 %, fixtures — 1 %</b>: visual и fixtures
-            необязательны и стоят там, где есть что сверять.</li>
+        <li><b>секций visual и fixtures меньше всего</b>: эти этапы необязательны и стоят там,
+            где есть что сверять.</li>
       </ul>
       <div class="tiles">
         <!-- F-261204-presentation-refresh.6 -->
