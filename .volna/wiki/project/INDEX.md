@@ -7,11 +7,11 @@
 
 | Куда | Вид | Предмет | Тип | Этапы | Описание |
 |---|---|---|---|---|---|
-| [analyze](INDEX--analyze.md) | узел | ревизия команд плагина, замер использования | приём | analyze, spec | - |
+| [analyze](INDEX--analyze.md) | узел | ревизия команд плагина, замер использования, статистика по журналам | ограничение, приём | analyze, spec, advocate | - |
 | [spec](INDEX--spec.md) | узел | ревизия команд плагина, замер использования, скилл без напоминания, ядро в сессии | направление, приём | analyze, spec, plan, implement | - |
 | [plan](INDEX--plan.md) | узел | бюджеты объёма документации, замер always-on и on-invoke, класс решения при повторном дефекте | направление, ограничение, приём | spec, plan, implement, capture | - |
 | [implement](INDEX--implement.md) | узел | правка поиска и её проверка, бюджеты объёма документации, запуск CLI и его тесты | направление, ограничение, приём | spec, plan, implement, advocate, unit-tests, capture | - |
-| [advocate](INDEX--advocate.md) | узел | формы аргумента команды | направление | implement, advocate, capture | - |
+| [advocate](INDEX--advocate.md) | узел | статистика по журналам, формы аргумента команды | направление, ограничение | analyze, implement, advocate, capture | - |
 | [unit-tests](INDEX--unit-tests.md) | узел | запуск CLI и его тесты, правка поиска и её проверка, проверка выпускаемой версии | направление, ограничение, постмортем | implement, unit-tests, capture | - |
 | [capture](INDEX--capture.md) | узел | бюджеты объёма документации, замер always-on и on-invoke, класс решения при повторном дефекте | направление, ограничение, приём | plan, implement, advocate, unit-tests, capture | - |
 | [deliver](INDEX--deliver.md) | узел | начало и доставка задачи в репозитории плагина | приём | deliver, intake | - |
