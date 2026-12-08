@@ -10,6 +10,7 @@
  *   volna-wiki init [--root путь]        создать структуру вики и соглашения
  *   volna-wiki index [--fix]             пересобрать указатели (без --fix - показать план)
  *   volna-wiki route «слова задачи»      какой узел указателя открыть под эту задачу
+ *   volna-wiki answers [--stage этап] [слова]  записи-ответы на развилки: вопрос и вывод целиком
  *   volna-wiki lint [--json] [--all]     структурные проверки; --all снимает лимит на объём
  *   volna-wiki verify [--fix]            сверка якорей с источниками; --fix правит якоря и ставит «проверить»
  *   volna-wiki where <запись|путь#Символ>  текущий путь:строка якоря, вычисленный при чтении
@@ -27,7 +28,7 @@ import { fileURLToPath } from "node:url";
 import { DEFAULTS, decodeSource, field, isIndexFile, loadSchema, locatorOf, readRecords, resolveReferencePath, unparsedLocators, verifyAnchor, walkFiles } from "../lib/wiki.mjs";
 import { findSymbol } from "../lib/wiki-symbol.mjs";
 import { lint, formatFindings, ERROR } from "../lib/wiki-lint.mjs";
-import { planIndexes, planRoute, planPlacement } from "../lib/wiki-index.mjs";
+import { planAnswers, planIndexes, planRoute, planPlacement } from "../lib/wiki-index.mjs";
 import { parseLegacyIndex, planFlatten, planMigration } from "../lib/wiki-migrate.mjs";
 
 const SCHEMA_TEMPLATE = `# Соглашения вики выводов
@@ -90,7 +91,7 @@ export function parseArgs(argv) {
     if (!a.startsWith("--")) { positional.push(a); continue; }
     const name = a.slice(2);
     if (name === "zone") { (flags.zone ??= []).push(argv[++i] ?? ""); continue; }
-    if (["root", "limit", "from"].includes(name)) flags[name] = argv[++i] ?? "";
+    if (["root", "limit", "from", "stage"].includes(name)) flags[name] = argv[++i] ?? "";
     else flags[name] = true;
   }
   return { command: positional[0], args: positional.slice(1), flags };
@@ -146,6 +147,8 @@ export async function run(argv, deps = {}) {
     return 0;
   }
 
+  // Вопрос до развилки в проекте без вики - не сбой: ответов просто нет (references/answers.md)
+  if (!exists(root) && command === "answers") { log("записей-ответов нет: вики не развёрнута, развилку решает вопрос человеку"); return 0; }
   if (!exists(root)) { err(`каталог вики не найден: ${root}\nразвернуть: volna-wiki init`); return 3; }
 
   let schema;
@@ -162,7 +165,7 @@ export async function run(argv, deps = {}) {
     return 3;
   }
   // Перенос как раз и наполняет пустую вику: только что развёрнутая записей не содержит
-  if (!records.length && command !== "migrate") { err(`в ${root} нет записей`); return 3; }
+  if (!records.length && command !== "migrate" && command !== "answers") { err(`в ${root} нет записей`); return 3; }
 
   const plan = planIndexes(records, schema);
 
@@ -224,6 +227,23 @@ export async function run(argv, deps = {}) {
     const flagged = top.filter((h) => h.r.has("проверить"));
     for (const h of flagged) log(`  ${h.at}  · проверить ${field(h.r.body, "проверить") ?? ""}`.trimEnd());
     for (const h of top) if (!flagged.includes(h)) log(`  ${h.at}`);
+    return 0;
+  }
+
+  if (command === "answers") {
+    const query = (args ?? []).join(" ").trim();
+    const stage = typeof flags.stage === "string" && flags.stage ? flags.stage : null;
+    const found = planAnswers(records, { stage, query });
+    if (!found.length) {
+      log(`записей-ответов нет${stage ? ` на этапе ${stage}` : ""}${query ? ` по словам «${query}»` : ""}: развилку решает вопрос человеку`);
+      return 0;
+    }
+    for (const a of found) {
+      log(`${a.at}${a.stages.length ? `  · этапы: ${a.stages.join(", ")}` : ""}`);
+      log(`  вопрос: ${a.question}`);
+      log(`  вывод: ${a.answer.split(/\r?\n/).map((l) => l.trim()).join("\n         ")}`);
+      log("");
+    }
     return 0;
   }
 
@@ -527,6 +547,7 @@ function usage() {
     "  init [--root путь]        развернуть структуру и соглашения",
     "  index [--fix]             пересобрать указатели (без --fix - только план)",
     "  route «слова задачи»      какой указатель открыть под эту задачу",
+    "  answers [--stage этап] [слова]  записи-ответы на развилки: вопрос и вывод",
     "  place «текст записи»      куда положить новый вывод: узел иерархии или новый",
     "  lint [--json] [--all]     структурные проверки записей и файлов",
     "  verify [--fix]            сверка якорей с источниками",

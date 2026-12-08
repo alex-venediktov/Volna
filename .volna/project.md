@@ -28,6 +28,7 @@
 | тесты hooks | `node hooks/test-hooks.mjs .` |
 | тесты CLI над трекером | `node bin/test-volna-tfs.mjs` |
 | тесты CLI над Jira | `node bin/test-volna-jira.mjs` |
+| тесты записей-ответов вики | `node bin/test-volna-wiki-answers.mjs` |
 | тесты линта документации | `node bin/test-volna-doc.mjs` |
 | тесты дерева задач | `node bin/test-volna-task.mjs` |
 | тесты общего CLI трекера | `node bin/test-volna-tracker.mjs` |

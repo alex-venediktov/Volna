@@ -6,7 +6,7 @@
  * Запуск: node bin/test-volna-wiki.mjs
  */
 import { run, parseArgs, findRoot, repoBase } from "./volna-wiki.mjs";
-import { parseYamlSubset, loadSchema, slug, field, parseAnchors, unparsedLocators, readRecords, verifyAnchor, resolveReferencePath, decodeSource, isIndexFile, nodeOf, DEFAULTS } from "../lib/wiki.mjs";
+import { parseYamlSubset, loadSchema, slug, field, questionOf, parseAnchors, unparsedLocators, readRecords, verifyAnchor, resolveReferencePath, decodeSource, isIndexFile, nodeOf, DEFAULTS } from "../lib/wiki.mjs";
 import { lint } from "../lib/wiki-lint.mjs";
 import { planIndexes, planRoute, planPlacement, axisName, keywords } from "../lib/wiki-index.mjs";
 import { parseLegacyIndex, planFlatten, planMigration, sectionForZone } from "../lib/wiki-migrate.mjs";
@@ -980,6 +980,21 @@ const dCmd = symDeps({ rec: REC.replace("- `Ref/Unit.pas:5` — `razriv:=8;`", "
 await safeAsync(() => run(["verify", "--root", "/w/wiki"], dCmd));
 check("локатор-команда со слэшем - не код и вне счёта якорей (TC.20)",
   vCmd.verdict === "не код" && dCmd.out.some((l) => l.includes("якорей кода: 2")), `${vCmd.verdict} ${dCmd.out.join(" | ")}`);
+
+// Новый проект: вика пуста или не развёрнута - answers не сбой, а «ответов нет» с кодом 0
+const dEmpty = symDeps({ recs: {} });
+const emptyCode = await safeAsync(() => run(["answers", "--stage", "spec", "--root", "/w/wiki"], dEmpty));
+check("answers на пустой вике пишет «записей-ответов нет» и выходит с кодом 0",
+  emptyCode === 0 && dEmpty.out.some((l) => l.includes("записей-ответов нет")), `${emptyCode} ${dEmpty.out.join(" | ")}`);
+const dNoWiki = { ...symDeps(), exists: () => false };
+const noWikiCode = await safeAsync(() => run(["answers", "--root", "/w/wiki"], dNoWiki));
+check("answers без каталога вики пишет «записей-ответов нет» и выходит с кодом 0",
+  noWikiCode === 0 && dNoWiki.out.some((l) => l.includes("записей-ответов нет")), `${noWikiCode} ${dNoWiki.out.join(" | ")}`);
+
+// Поле «вопрос», упомянутое внутри строки вывода, записью-ответом запись не делает
+const PROSE_Q = "# Ответ пишется полем\n\n**тип:** приём · **предмет:** запись ответа · **этапы:** capture\n\n**вывод:** ответ человека идёт в запись с полем **вопрос:** отдельной строкой и выводом.\n";
+const proseQ = questionOf(PROSE_Q);
+check("поле вопрос в середине строки не считается вопросом записи", proseQ === undefined, String(proseQ));
 
 console.log(`\n${failures ? `ПРОВАЛОВ: ${failures}` : "все проверки пройдены"}`);
 process.exit(failures ? 1 : 0);
