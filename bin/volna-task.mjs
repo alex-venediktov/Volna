@@ -8,7 +8,11 @@
  *              [--type task] [--date ГГММДД]   завести ребёнка в конец очереди родителя
  *   volna-task add <родитель> --tracker <id> [--url ссылка] --title ... --goal ...
  *                                             ребёнок - уже заведённый элемент трекера, id журнала - его id
- *   volna-task start <ребёнок>                ребёнок становится активной задачей, родитель ждёт детей
+ *   volna-task add --slug слова --title t --goal g [--from <задача>] [--type task] [--date ГГММДД]
+ *                                             отложенная задача без родителя: журнал со статусом «новая»,
+ *                                             активная не меняется
+ *   volna-task start <задача>                 ребёнок становится активным, родитель ждёт детей; задача без
+ *                                             родителя - активной, если активной нет
  *   volna-task done <задача>                  задача закрыта: у ребёнка активен снова родитель (ждёт детей
  *                                             или приёмка), у корня дерева активная задача снимается
  *   volna-task next [родитель]                первый открытый ребёнок по порядку; открытых нет - приёмка
@@ -95,8 +99,8 @@ function quoted(s) {
   return `"${String(s).replace(/\s+/g, " ").replace(/"/g, "'")}"`;
 }
 
-/** Журнал нового ребёнка: frontmatter по шаблону журнала, постановка - в «цели» (`volna-journal/templates`). */
-export function childJournal({ id, title, goal, type, parent, repos, now, url = null }) {
+/** Журнал нового ребёнка или заготовки без родителя: frontmatter по шаблону, постановка - в «цели» (`volna-journal/templates`). */
+export function childJournal({ id, title, goal, type, parent, repos, now, url = null, from = "" }) {
   const stamp = localStamp(now);
   const iso = stamp.replace(" ", "T");
   const tracked = url !== null;
@@ -108,7 +112,7 @@ export function childJournal({ id, title, goal, type, parent, repos, now, url = 
     `mode: ${tracked ? "tracker" : "local"}`,
     `tracker: ${quoted(url ?? "")}`,
     tracked ? "source:" : "source: текст в журнале",
-    `parent: ${parent}`,
+    parent ? `parent: ${parent}` : "parent:",
     "children: []",
     "status: новая",
     "fix_task:",
@@ -127,7 +131,8 @@ export function childJournal({ id, title, goal, type, parent, repos, now, url = 
     `## Состояние · ${stamp}`,
     "",
     `**цель:** ${goal}`,
-    `**сделано:** не начата - заведена разделением задачи ${parent}.`,
+    parent ? `**сделано:** не начата - заведена разделением задачи ${parent}.`
+      : `**сделано:** не начата - отложена${from ? ` по ходу задачи ${from}` : ""}, берётся \`/volna:task\` без аргумента.`,
     "**следующий шаг:**",
     tracked
       ? "1. приём (`intake`): элемент трекера - командой из `trackers/intake.md`, «цель» - к постановке, дальше `analyze`."
@@ -192,7 +197,8 @@ export async function run(argv, deps = {}) {
   if (!command || command === "help" || flags.help) {
     log("volna-task add <родитель> --slug слова-без-даты --title t --goal g [--type task] [--date ГГММДД]");
     log("volna-task add <родитель> --tracker id [--url ссылка] --title t --goal g [--type task]");
-    log("volna-task start <ребёнок>");
+    log("volna-task add --slug слова --title t --goal g [--from задача] [--type task]");
+    log("volna-task start <задача>");
     log("volna-task done <задача>");
     log("volna-task next [родитель]");
     log("volna-task list");
@@ -217,6 +223,31 @@ export async function run(argv, deps = {}) {
     }
   }
   const active = state.active ? String(state.active) : "";
+
+  if (command === "add" && args[0] === undefined) {
+    // Заготовка без родителя: активная задача не меняется (`references/deferred.md`)
+    const slug = String(flags.slug ?? "").trim();
+    const title = String(flags.title ?? "").trim();
+    const goal = String(flags.goal ?? "").trim();
+    const from = flags.from === undefined ? "" : String(flags.from).trim();
+    if (flags.tracker !== undefined || flags.url !== undefined) { err("--tracker и --url без родителя: задачу трекера берут /volna:task <номер>"); return 1; }
+    if (!SLUG.test(slug)) { err(`slug «${slug}» не годится: латиница и цифры словами через дефис`); return 1; }
+    const slugDate = /^(\d{6})(?:-(.+))?$/.exec(slug);
+    if (slugDate) { err(`slug «${slug}» начинается с даты, а id соберётся как <дата>-<slug>: передай --slug ${slugDate[2] ?? "<слова предмета>"}`); return 1; }
+    if (!title || flags.title === true) { err("не назван заголовок (--title)"); return 1; }
+    if (!goal || flags.goal === true) { err("не названа постановка (--goal)"); return 1; }
+    if (flags.from !== undefined && (!safeTaskId(from) || readFile(journalPath(from)) == null)) {
+      err(`у задачи-источника «${from}» нет журнала в .volna/journal`); return 1;
+    }
+    const date = flags.date ? String(flags.date) : idDate(now);
+    if (!/^\d{6}$/.test(date)) { err(`дата «${date}» не в виде ГГММДД`); return 1; }
+    const id = `${date}-${slug}`;
+    if (readFile(journalPath(id)) != null) { err(`id ${id} занят: выбери другой slug`); return 1; }
+    const type = flags.type && flags.type !== true ? String(flags.type) : "task";
+    writeFile(journalPath(id), childJournal({ id, title, goal, type, parent: "", repos: [], now, from }));
+    log(`заведена ${id} - отложенная задача${from ? ` по ходу ${from}` : ""}; активная не менялась`);
+    return 0;
+  }
 
   if (command === "add") {
     const parent = String(args[0] ?? "").trim();
@@ -391,7 +422,19 @@ export async function run(argv, deps = {}) {
     return 0;
   }
 
-  if (!parent) { err(`у задачи ${child.id} нет родителя с журналом - это не ребёнок`); return 1; }
+  if (!parent && parentId) { err(`у задачи ${child.id} родитель ${parentId} без журнала - это не ребёнок`); return 1; }
+  if (!parent) {
+    // Задача без родителя берётся, только когда активной нет (`references/deferred.md`)
+    const own = taskStatus(child.fm, false).status;
+    if (!isOpenStatus(own)) { err(`задача ${child.id} ${own} - начинать нечего`); return 1; }
+    if (childIds(child.fm).length) { err(`у задачи ${child.id} есть дети: работу передаёт volna-task next`); return 1; }
+    if (foreign(child.id)) { err(`активна другая задача ${active}: сначала закрыть её или решить, что берём поверх`); return 1; }
+    const started = own === "новая" ? setField(child.text, "status", "") : child.text;
+    writeFile(journalPath(child.id), setField(started, "updated", iso));
+    writeState(child.id);
+    log(`активна ${child.id}`);
+    return 0;
+  }
   if (!childIds(parent.fm).includes(child.id)) { unlinked(); return 1; }
   const own = taskStatus(child.fm, false).status;
   if (!isOpenStatus(own)) { err(`задача ${child.id} ${own} - начинать нечего`); return 1; }

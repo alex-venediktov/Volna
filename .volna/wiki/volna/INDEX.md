@@ -16,6 +16,6 @@
 | [visual](INDEX--visual.md) | узел | возврат к этапу, графика в печатной версии, сверка локального артефакта | договорённость, ограничение, порядок | spec, plan, implement, advocate, unit-tests, visual, close, cleanup, intake | - |
 | [capture](INDEX--capture.md) | узел | указатели вики, автопроход, длинная задача, архивные журналы | договорённость, порядок, ограничение | analyze, spec, plan, implement, advocate, capture, deliver, close, cleanup, intake | - |
 | [deliver](INDEX--deliver.md) | узел | активная задача и гейт, ключи state.json, место этапа capture | договорённость, гейт, побочный эффект | analyze, spec, plan, implement, advocate, unit-tests, capture, deliver, close, cleanup, intake | - |
-| [close](INDEX--close.md) | узел | метки времени в журнале, остановы и вопросы, профиль проекта | договорённость | spec, plan, implement, visual, capture, deliver, close, cleanup, intake | - |
+| [close](INDEX--close.md) | узел | метки времени в журнале, остановы и вопросы, отложенная задача, open[] | договорённость | spec, plan, implement, visual, capture, deliver, close, cleanup, intake | - |
 | [cleanup](INDEX--cleanup.md) | узел | активная задача и гейт, архивные журналы, изоляция плагина | договорённость, ограничение, побочный эффект | spec, plan, implement, advocate, visual, capture, deliver, close, cleanup, intake | - |
 | [intake](INDEX--intake.md) | узел | профиль проекта, возврат к задаче, граница репозитория | договорённость, гейт, ограничение | analyze, spec, plan, implement, visual, capture, deliver, close, cleanup, intake | - |

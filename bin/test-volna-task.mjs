@@ -261,7 +261,7 @@ const add = (w, slug, extra = []) => run(["add", "260929-root", "--slug", slug, 
   await refuse("id с переходом вверх, ведущим к настоящему журналу", snap(), "x/../TASK-260929-first-step");
   const climbing = { ...snap(), [STATE]: "{}", [J("260929-first-step")]: setField(w.fs.get(J("260929-first-step")), "parent", "x/../TASK-260929-root") };
   await refuse("ребёнка, чей parent - путь наверх", climbing, "260929-first-step");
-  await refuse("корня - у него нет родителя", snap(), "260929-root");
+  await refuse("корня с детьми - работу передаёт next", snap(), "260929-root");
   const orphan = { ...snap(), [J("260929-root")]: ROOT };
   await refuse("ребёнка, которого родитель не перечисляет", orphan, "260929-first-step");
   const done = { ...snap(), [J("260929-first-step")]: setField(w.fs.get(J("260929-first-step")), "status", "закрыта") };
@@ -495,6 +495,49 @@ updated: 2026-08-01T10:00
   const taken = world({ ...files(), [J("260801-big-p4")]: ROOT });
   check("migrate с занятым id ребёнка - отказ без записи",
     (await run(["migrate", "260801-big"], taken.deps)) === 1 && taken.writes.length === 0 && taken.errs.join(" ").includes("260801-big-p4"), taken.errs.join("; "));
+}
+
+// add без родителя: отложенная задача, заведённая по ходу другой
+{
+  const defer = (w, extra = []) => run(["add", "--slug", "later-fix", "--title", "Потом", "--goal", "починить потом", ...extra], w.deps);
+  const w = world(base());
+  const before = w.fs.get(J("260929-root"));
+  const code = await defer(w, ["--from", "260929-root"]);
+  const id = "260929-later-fix";
+  check("add без родителя заводит заготовку: код 0", code === 0, w.errs.join("; "));
+  const d = w.fm(id);
+  check("add без родителя: статус «новая», parent пуст", d.status === "новая" && !d.parent, `${d.status}; ${d.parent}`);
+  const body = readSummary(w.fs.get(J(id)))?.body ?? "";
+  check("add без родителя: постановка лежит в «цели»", summaryField(body, "цель") === "починить потом", summaryField(body, "цель"));
+  check("add без родителя: «сделано» называет задачу-источник", summaryField(body, "сделано").includes("260929-root"), summaryField(body, "сделано"));
+  check("add без родителя: state.json и журнал источника не записаны",
+    !w.writes.includes(STATE) && w.fs.get(J("260929-root")) === before && w.writes.length === 1, w.writes.join(", "));
+  await run(["list"], w.deps);
+  check("list показывает заготовку со статусом «новая»", w.out.some((l) => l.startsWith(id) && l.includes("новая")), w.out.join(" | "));
+
+  const nofrom = world(base());
+  check("add без родителя: --from без журнала - отказ без записи",
+    (await defer(nofrom, ["--from", "nope"])) === 1 && nofrom.writes.length === 0, nofrom.errs.join("; "));
+  const trk = world(base());
+  check("add без родителя с --tracker - отказ без записи",
+    (await run(["add", "--tracker", "12345", "--title", "Т", "--goal", "Г"], trk.deps)) === 1 && trk.writes.length === 0, trk.errs.join("; "));
+  const url = world(base());
+  check("add без родителя с --url - отказ без записи",
+    (await defer(url, ["--url", "https://x"])) === 1 && url.writes.length === 0, url.errs.join("; "));
+
+  const busy = world(Object.fromEntries(w.fs));
+  check("start заготовки при другой активной - отказ без записи",
+    (await run(["start", id], busy.deps)) === 1 && busy.writes.length === 0 && busy.errs.join(" ").includes("260929-root"), busy.errs.join("; "));
+
+  const free = world({ ...Object.fromEntries(w.fs), [STATE]: `{"updated": "2026-09-29T01:00", "muted": true}` });
+  check("start заготовки при пустой активной: код 0", (await run(["start", id], free.deps)) === 0, free.errs.join("; "));
+  const st = JSON.parse(free.fs.get(STATE));
+  check("start заготовки: она активна, прочие ключи state.json на месте", st.active === id && st.muted === true, free.fs.get(STATE));
+  check("start заготовки: статус «новая» снят", !free.fm(id).status, free.fm(id).status);
+
+  const closed = world({ [J(id)]: setField(w.fs.get(J(id)), "status", "закрыта"), [STATE]: "{}" });
+  check("start закрытой задачи без родителя - отказ без записи",
+    (await run(["start", id], closed.deps)) === 1 && closed.writes.length === 0, closed.errs.join("; "));
 }
 
 console.log(failures ? `\nПРОВАЛЕНО: ${failures}` : "\nВСЕ ПРОВЕРКИ ПРОЙДЕНЫ");
