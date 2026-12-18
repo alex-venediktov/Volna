@@ -2,7 +2,7 @@
  * Прогон hooks «Волны» на синтетическом .volna: проверяем шапку, гейт и тихое поведение
  * при отсутствии состояния. Запуск: node test-hooks.mjs <корень Волны>
  */
-import { mkdirSync, writeFileSync, appendFileSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { mkdirSync, writeFileSync, appendFileSync, readFileSync, readdirSync, rmSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
@@ -1493,6 +1493,22 @@ ${TOPICS.map((t) => `| ${t} | TC-21571.1 |`).join("\n")}
   rmSync(projectMd, { force: true });
   rmSync(join(sandbox, "строгость"), { recursive: true, force: true });
   write("implement");
+}
+
+// --- 16. База знаний проекта - шаг проекта, а не общего флоу ------------------------
+{
+  // все .md каталога рекурсивно (правила флоу и журнала)
+  const mdFiles = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? mdFiles(join(dir, e.name)) : e.name.endsWith(".md") ? [join(dir, e.name)] : []);
+  const rules = [...mdFiles(join(volnaRoot, "skills", "volna-flow")), ...mdFiles(join(volnaRoot, "skills", "volna-journal"))]
+    .filter((f) => !f.endsWith("project.template.md"));
+  const kb = /\bKB\b|KB_MCP|реиндекс|search_(delphi|code|wiki|tasks|samples|journal)/i;
+  const hits = rules.filter((f) => kb.test(readFileSync(f, "utf8")));
+  check("правила флоу не называют базу знаний проекта и её реиндексацию", hits.length === 0, hits.join(", "));
+
+  const template = readFileSync(join(volnaRoot, "skills", "volna-flow", "templates", "project.template.md"), "utf8");
+  check("шаблон проекта: базы знаний нет, шаги проекта есть разделом",
+    !/KB_MCP|База знаний|реиндекс/.test(template) && /^## Шаги проекта$/m.test(template), "");
 }
 
 console.log(failures === 0 ? "\nВСЕ ПРОВЕРКИ ПРОЙДЕНЫ" : `\nПРОВАЛОВ: ${failures}`);
