@@ -55,6 +55,7 @@
 | `fixtures` | `test-fixtures` |
 | `visual` | `visual-compare` |
 | `capture`, правка `docs/` | `prose-standard` |
+| `spec`, `plan`, `implement`, `advocate` при `рост: каркас` | `skeleton-first` (задача), `minimal-fix` (bug) |
 
 ## Конфликты и пересечения зон
 

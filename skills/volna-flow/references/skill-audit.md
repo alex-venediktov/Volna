@@ -28,6 +28,8 @@
 | оформление тестов | `volna-craft:test-style` | `*-test-style`, `unit-tests` |
 | оффлайн-фикстуры | `volna-craft:test-fixtures` | `*-fixtures`, `*-order-fixtures` |
 | визуальная сверка | `volna-craft:visual-compare` | `visual-compare`, `pixel-diff` |
+| рост от каркаса | `volna-craft:skeleton-first` | `architecture`, `walking-skeleton`, `*-design` |
+| минимальная правка ошибки | `volna-craft:minimal-fix` | `bugfix`, `hotfix`, `*-fix-rules` |
 | порядок работы над задачей | `volna:volna-flow` | всё, что описывает этапы и порядок шагов |
 | журнал и состояние | `volna:volna-journal` | `progress`, `worklog`, `*-journal` |
 

@@ -1511,5 +1511,32 @@ ${TOPICS.map((t) => `| ${t} | TC-21571.1 |`).join("\n")}
     !/KB_MCP|База знаний|реиндекс/.test(template) && /^## Шаги проекта$/m.test(template), "");
 }
 
+// --- 17. Рост от каркаса: скиллы volna-craft и справка флоу ---------------------------
+{
+  // текст файла или пустая строка, если файла нет (корень плагина)
+  const readOpt = (...parts) => {
+    const f = join(volnaRoot, ...parts);
+    return existsSync(f) ? readFileSync(f, "utf8") : "";
+  };
+
+  // name во frontmatter скилла volna-craft совпадает с каталогом (plugins/volna-craft/skills)
+  const craftName = (dir) => (readOpt("plugins", "volna-craft", "skills", dir, "SKILL.md").match(/^name:\s*(.+?)\s*$/m) || [])[1];
+  const names = ["skeleton-first", "minimal-fix"].map((d) => [d, craftName(d)]);
+  check("рост от каркаса: оба скилла volna-craft на месте, name совпадает с каталогом (TC-261219-tree-growth-development.1)",
+    names.every(([d, n]) => n === d), names.map(([d, n]) => `${d}=${n ?? "нет"}`).join(", "));
+
+  for (const stage of ["spec", "plan", "implement", "advocate"]) {
+    check(`рост от каркаса: этап ${stage} ссылается на справку references/growth.md (TC-261219-tree-growth-development.2)`,
+      readOpt("skills", "volna-flow", "stages", `${stage}.md`).includes("references/growth.md"), "");
+  }
+  const growth = readOpt("skills", "volna-flow", "references", "growth.md");
+  check("рост от каркаса: справка growth.md есть и называет skeleton-first и minimal-fix (TC-261219-tree-growth-development.2)",
+    growth.includes("skeleton-first") && growth.includes("minimal-fix"), growth ? "" : "файла нет");
+
+  const template = readOpt("skills", "volna-flow", "templates", "project.template.md");
+  check("рост от каркаса: шаблон проекта содержит строку профиля рост с плейсхолдером (TC-261219-tree-growth-development.3)",
+    /^- рост: <каркас\|свободный>/m.test(template), "");
+}
+
 console.log(failures === 0 ? "\nВСЕ ПРОВЕРКИ ПРОЙДЕНЫ" : `\nПРОВАЛОВ: ${failures}`);
 process.exit(failures === 0 ? 0 : 1);

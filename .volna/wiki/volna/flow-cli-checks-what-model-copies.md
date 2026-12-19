@@ -13,6 +13,6 @@
 лишнее нельзя: так прячется расхождение между показанным человеку и переданным.
 
 **источник:**
-- `bin/volna-task.mjs:232` - `const slugDate = flags.tracker === undefined ? /^(\d{6})(?:-(.+))?$/.exec(slug) : null;`
+- `bin/volna-task.mjs#run` - `const slugDate = flags.tracker === undefined ? /^(\d{6})(?:-(.+))?$/.exec(slug) : null;`
 
 **связи:** [[setup-state-keys-fail-silently]]

@@ -1,12 +1,12 @@
 {
   "name": "volna-craft",
-  "description": "Ремесленные правила разработки: порт строго по эталону, стиль комментариев и коммитов, оформление тестов, оффлайн-фикстуры, дисциплина прозы, проза без признаков машинного текста на русском и английском, визуальная сверка с эталоном",
-  "version": "0.3.0",
+  "description": "Ремесленные правила разработки: порт строго по эталону, стиль комментариев и коммитов, оформление тестов, оффлайн-фикстуры, дисциплина прозы, проза без признаков машинного текста на русском и английском, визуальная сверка с эталоном, рост приложения от запускаемого каркаса и минимальная правка ошибки без смены каркаса",
+  "version": "0.4.0",
   "author": {
     "name": "Alexey Venediktov"
   },
   "homepage": "https://github.com/alex-venediktov/Volna",
   "repository": "https://github.com/alex-venediktov/Volna",
-  "keywords": ["delphi-port", "code-style", "tests", "fixtures", "prose", "humanizer", "visual-diff"],
+  "keywords": ["delphi-port", "code-style", "tests", "fixtures", "prose", "humanizer", "visual-diff", "skeleton-first", "minimal-fix"],
   "skills": ["./skills"]
 }
