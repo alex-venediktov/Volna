@@ -1538,5 +1538,30 @@ ${TOPICS.map((t) => `| ${t} | TC-21571.1 |`).join("\n")}
     /^- рост: <каркас\|свободный>/m.test(template), "");
 }
 
+// --- 18. Схемы процессов: скилл volna-craft по запросу оператора ----------------------
+{
+  // текст файла или пустая строка, если файла нет (корень плагина)
+  const readOpt = (...parts) => {
+    const f = join(volnaRoot, ...parts);
+    return existsSync(f) ? readFileSync(f, "utf8") : "";
+  };
+
+  const skill = readOpt("plugins", "volna-craft", "skills", "process-diagram", "SKILL.md");
+  const name = (skill.match(/^name:\s*(.+?)\s*$/m) || [])[1];
+  check("схемы процессов: скилл process-diagram на месте, name совпадает с каталогом (TC-261225-process-diagrams-skill.1)",
+    name === "process-diagram", `name=${name ?? "нет"}`);
+
+  const example = readOpt("plugins", "volna-craft", "skills", "process-diagram", "references", "example.md");
+  check("схемы процессов: образец документа есть и содержит блок mermaid (TC-261225-process-diagrams-skill.2)",
+    /^```mermaid$/m.test(example), example ? "блока нет" : "файла нет");
+
+  const stages = ["plan", "advocate"].filter((s) => !readOpt("skills", "volna-flow", "stages", `${s}.md`).includes("process-diagram"));
+  check("схемы процессов: этапы plan и advocate называют скилл process-diagram (TC-261225-process-diagrams-skill.3)",
+    stages.length === 0, stages.join(", "));
+
+  check("схемы процессов: таблица зон skill-audit знает process-diagram (TC-261225-process-diagrams-skill.4)",
+    readOpt("skills", "volna-flow", "references", "skill-audit.md").includes("volna-craft:process-diagram"), "");
+}
+
 console.log(failures === 0 ? "\nВСЕ ПРОВЕРКИ ПРОЙДЕНЫ" : `\nПРОВАЛОВ: ${failures}`);
 process.exit(failures === 0 ? 0 : 1);

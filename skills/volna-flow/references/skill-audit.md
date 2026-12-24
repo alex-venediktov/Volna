@@ -30,6 +30,7 @@
 | визуальная сверка | `volna-craft:visual-compare` | `visual-compare`, `pixel-diff` |
 | рост от каркаса | `volna-craft:skeleton-first` | `architecture`, `walking-skeleton`, `*-design` |
 | минимальная правка ошибки | `volna-craft:minimal-fix` | `bugfix`, `hotfix`, `*-fix-rules` |
+| схема процесса и жизненного цикла | `volna-craft:process-diagram` | `diagram`, `mermaid`, `*-flowchart` |
 | порядок работы над задачей | `volna:volna-flow` | всё, что описывает этапы и порядок шагов |
 | журнал и состояние | `volna:volna-journal` | `progress`, `worklog`, `*-journal` |
 

@@ -56,6 +56,7 @@
 | `visual` | `visual-compare` |
 | `capture`, правка `docs/` | `prose-standard` |
 | `spec`, `plan`, `implement`, `advocate` при `рост: каркас` | `skeleton-first` (задача), `minimal-fix` (bug) |
+| любой ранний этап по просьбе оператора, `advocate` при схеме меняемого процесса | `process-diagram` |
 
 ## Конфликты и пересечения зон
 
