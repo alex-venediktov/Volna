@@ -1647,5 +1647,26 @@ ${TOPICS.map((t) => `| ${t} | TC-21571.1 |`).join("\n")}
     stageText("unit-tests").includes("volna-verify run") && stageText("deliver").includes("volna-verify run"));
 }
 
+// --- 20. Принципы продукта и модель угроз: раздел проекта и справка ----------------------------
+{
+  const P = "(TC-261226-product-principles-threat-model";
+  const readOpt = (...parts) => {
+    const f = join(volnaRoot, ...parts);
+    return existsSync(f) ? readFileSync(f, "utf8") : "";
+  };
+  const tpl = readOpt("skills", "volna-flow", "templates", "project.template.md");
+  const section = (tpl.split(/^## Принципы[ \t]*$/m)[1] || "").split(/^## /m)[0];
+  check(`принципы: шаблон проекта содержит раздел Принципы с тремя строками ${P}.1)`,
+    ["продукт", "дизайн", "угрозы"].every((k) => new RegExp(`^- ${k}: <`, "m").test(section)), section.slice(0, 200));
+
+  const missing = ["analyze", "spec", "advocate", "implement"]
+    .filter((s) => !readOpt("skills", "volna-flow", "stages", `${s}.md`).includes("references/principles.md"));
+  check(`принципы: analyze, spec, advocate, implement ссылаются на справку ${P}.2)`, missing.length === 0, missing.join(", "));
+
+  const ref = readOpt("skills", "volna-flow", "references", "principles.md");
+  check(`принципы: справка называет границу доверия и строку чего не запускать ${P}.3)`,
+    /граница доверия/i.test(ref) && ref.includes("чего не запускать"), ref ? "нет слов" : "файла нет");
+}
+
 console.log(failures === 0 ? "\nВСЕ ПРОВЕРКИ ПРОЙДЕНЫ" : `\nПРОВАЛОВ: ${failures}`);
 process.exit(failures === 0 ? 0 : 1);
