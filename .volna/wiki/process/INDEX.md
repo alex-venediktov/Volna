@@ -10,7 +10,7 @@
 | [analyze](INDEX--analyze.md) | узел | выбор версии внешнего API, граф кода и LSP для агента, детекторы аномалий кода | ограничение, направление, особый случай | analyze, spec, plan, implement, advocate, capture | - |
 | [spec](INDEX--spec.md) | узел | выбор версии внешнего API, граф кода и LSP для агента | направление, приём | analyze, spec, plan | - |
 | [plan](INDEX--plan.md) | узел | граф кода и LSP для агента, клиент MCP по HTTP, посылка партии разведки | направление, особый случай, порядок | analyze, spec, plan, implement, capture | - |
-| [implement](INDEX--implement.md) | узел | детекторы аномалий кода, клиент MCP по HTTP, отрицательный ответ на чтение | ограничение, побочный эффект, особый случай | analyze, plan, implement, advocate, unit-tests | - |
-| [advocate](INDEX--advocate.md) | узел | поиск по русскому тексту в shell, правка номеров строк в тексте, проверки отказа и защиты пути | ограничение, побочный эффект, постмортем | analyze, implement, advocate, unit-tests | - |
-| [unit-tests](INDEX--unit-tests.md) | узел | отрицательный ответ на чтение, правка `.mjs` скриптом из heredoc или `node -e`, проверка таймаута клиента | ограничение, побочный эффект | implement, advocate, unit-tests | - |
+| [implement](INDEX--implement.md) | узел | детекторы аномалий кода, запуск команды с таймаутом, клиент MCP по HTTP | ограничение, побочный эффект, особый случай | analyze, plan, implement, advocate, unit-tests | - |
+| [advocate](INDEX--advocate.md) | узел | запуск команды с таймаутом, поиск по русскому тексту в shell, правка номеров строк в тексте | ограничение, побочный эффект, постмортем | analyze, implement, advocate, unit-tests | - |
+| [unit-tests](INDEX--unit-tests.md) | узел | запуск команды с таймаутом, отрицательный ответ на чтение, правка `.mjs` скриптом из heredoc или `node -e` | ограничение, побочный эффект | implement, advocate, unit-tests | - |
 | [capture](INDEX--capture.md) | узел | разбор чужого инструмента | направление | analyze, plan, capture | - |

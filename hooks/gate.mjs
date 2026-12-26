@@ -11,7 +11,8 @@
  *  - правку теста, замороженного после red (Write, Edit, MultiEdit), и commit, если такой тест
  *    изменён в обход - shell'ом: хэш разошёлся с записанным в спецификации задачи;
  *  - commit задачи со спецификацией, у которой трассировка «кейс -> тест» не зелёная;
- *  - commit задачи task|bug без спецификации при явной строгости tests-first и выше, понижение без причины.
+ *  - commit задачи task|bug без спецификации при явной строгости tests-first и выше, понижение без причины;
+ *  - commit без прошедшей проверки перед доставкой на текущем дереве, если проект её назвал (lib/verify.mjs).
  * Всё остальное - предупреждение в systemMessage, без блокировки: гейт, который срабатывает
  * зря, обходят руками, и тогда он бесполезен.
  *
@@ -24,6 +25,7 @@ import { dirname, join, resolve, relative } from "node:path";
 import { readHookInput, loadActive, findVolnaDir, runQuietly, readProfile, hasTracker, stateKeyWarning,
   readFrozen, fileHash, specPath, strictnessOf, STRICTNESS_LEVELS, STAGES } from "./lib/volna-state.mjs";
 import { parseSpec, traceSpec, specFrozen, isAbsolutePlace } from "../lib/spec.mjs";
+import { verifyCommand, verifyVerdict, treeFingerprint, recordPath } from "../lib/verify.mjs";
 
 // Правка файла инструментом - путь виден до записи, замороженный тест можно не пустить (hooks.json)
 const FILE_TOOLS = ["Write", "Edit", "MultiEdit"];
@@ -86,6 +88,8 @@ await runQuietly(async () => {
         `Проверка: volna-spec trace ${task}; строки test: и after-code: - references/trace.md, записи решения DR (S007) - references/decisions.md${traced.some((f) => /^(T00[6-9]|T010|S00[89]|S01[01])$/.test(f.code)) ? ", факт-чек документа - references/doc-flow.md" : ""}.`,
       ].filter(Boolean));
     }
+    const unverified = verifyDenial(active);
+    if (unverified) return deny(unverified);
   }
 
   const tracker = hasTracker(readProfile(active.volnaDir));
@@ -194,6 +198,26 @@ function traceErrors(active) {
   };
   return traceSpec(parseSpec(text), active.task, { frozen: specFrozen(text), readFile })
     .filter((f) => f.level === "error");
+}
+
+/** Отказ по гейт-команде проверки или null: команды нет, отпечаток не снят - молчим (`lib/verify.mjs`). */
+function verifyDenial(active) {
+  let projectText = "";
+  try { projectText = readFileSync(join(active.volnaDir, "project.md"), "utf8"); } catch { return null; }
+  const command = verifyCommand(projectText);
+  if (!command) return null;
+  const fp = treeFingerprint(dirname(active.volnaDir));
+  if (!fp) return null;
+  let record = null;
+  try { record = JSON.parse(readFileSync(recordPath(active.volnaDir, active.task), "utf8")); } catch { record = null; }
+  const verdict = verifyVerdict(record, fp, command);
+  if (verdict.ok) return null;
+  return [
+    `Волна: ${verdict.reason}`,
+    `Коммит задачи ${active.task} ждёт прошедшей проверки перед доставкой на текущем дереве (строка «проверка перед доставкой» .volna/project.md).`,
+    `Пропуск - только с причиной: volna-verify skip ${active.task} --reason "<причина>".`,
+    "Команда не выполнялась целиком: проверку запусти отдельным вызовом, коммит - следующим.",
+  ];
 }
 
 /**

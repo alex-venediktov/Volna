@@ -1563,5 +1563,89 @@ ${TOPICS.map((t) => `| ${t} | TC-21571.1 |`).join("\n")}
     readOpt("skills", "volna-flow", "references", "skill-audit.md").includes("volna-craft:process-diagram"), "");
 }
 
+// --- 19. Гейт-команда проверки: отпечаток дерева и отказ commit на настоящем git ---------------
+{
+  const T = "(TC-261226-verify-gate-command";
+  const { treeFingerprint } = await import(pathToFileURL(join(volnaRoot, "lib", "verify.mjs")).href);
+  const repo = join(sandbox, "verify-repo");
+  const vd = join(repo, ".volna");
+  mkdirSync(join(vd, "journal", "logs"), { recursive: true });
+  const git = (...args) => spawnSync("git", ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "core.autocrlf=false", ...args],
+    { cwd: repo, encoding: "utf8" });
+  const row = "| проверка перед доставкой | `node -e \"process.exit(0)\"` |\n";
+  const projectWith = (r) => writeFileSync(join(vd, "project.md"),
+    `## Профиль\n\n- трекер: нет\n\n## Команды\n\n| Зачем | Команда |\n|---|---|\n${r}\n`, "utf8");
+  writeFileSync(join(repo, ".gitignore"), ".volna/state.json\n.volna/journal/*\n*.log\n", "utf8");
+  writeFileSync(join(repo, "a.txt"), "один\n", "utf8");
+  projectWith(row);
+  writeFileSync(join(vd, "state.json"), JSON.stringify({ active: "21571" }), "utf8");
+  writeFileSync(join(vd, "journal", "TASK-21571.md"),
+    "---\ntask: 21571\ntype: task\nmode: local\nstage: implement\nstages_done: [intake]\n---\n\n# 21571\n\n## Состояние · 2026-07-25 12:30\n\n**цель:** проверка\n", "utf8");
+  writeFileSync(join(vd, "journal", "logs", "TASK-21571.log.md"),
+    "# 21571 - лог\n\n## implement · итерация 1 · 2026-07-25 13:00\n**что:** правка\n", "utf8");
+  git("init", "-q");
+  git("add", "-A");
+  git("commit", "-q", "-m", "init");
+
+  const commit = () => run("gate.mjs", { cwd: repo, hook_event_name: "PreToolUse", tool_name: "Bash",
+    tool_input: { command: "git add -A && git commit -m x" } });
+  const verify = (...args) => spawnSync(process.execPath, [resolve(volnaRoot, "bin", "volna-verify.mjs"), ...args],
+    { cwd: repo, encoding: "utf8", timeout: 30000 });
+  const reason = (r) => decision(r).permissionDecisionReason || "";
+
+  const fp0 = treeFingerprint(repo);
+  check(`отпечаток: два вызова без правок дают один отпечаток ${T}.2)`, !!fp0 && fp0 === treeFingerprint(repo), String(fp0));
+  writeFileSync(join(repo, "a.txt"), "два\n", "utf8");
+  const fp1 = treeFingerprint(repo);
+  check(`отпечаток: правка отслеживаемого файла меняет отпечаток ${T}.2)`, fp1 && fp1 !== fp0);
+  writeFileSync(join(repo, "b.txt"), "новый\n", "utf8");
+  const fp2 = treeFingerprint(repo);
+  check(`отпечаток: новый неотслеживаемый файл меняет отпечаток ${T}.2)`, fp2 && fp2 !== fp1);
+  writeFileSync(join(repo, "trace.log"), "шум\n", "utf8");
+  check(`отпечаток: игнорируемый файл отпечаток не меняет ${T}.2)`, treeFingerprint(repo) === fp2);
+  writeFileSync(join(repo, ".gitignore"), "*.log\n", "utf8");
+  const fpOpen = treeFingerprint(repo);
+  writeFileSync(join(vd, "journal", "logs", "TASK-21571.log.md"),
+    "# 21571 - лог\n\n## implement · итерация 1 · 2026-07-25 13:00\n**что:** правка\n**проверка:** запись\n", "utf8");
+  check(`отпечаток: журнал вне .gitignore отпечаток не меняет ${T}.18)`, treeFingerprint(repo) === fpOpen);
+  writeFileSync(join(repo, ".gitignore"), ".volna/state.json\n.volna/journal/*\n*.log\n", "utf8");
+  const staged = git("diff", "--cached", "--name-only").stdout;
+  git("add", "-A");
+  check(`отпечаток: git add -A отпечаток не меняет ${T}.3)`, treeFingerprint(repo) === fp2);
+  check(`отпечаток: вызов не трогает настоящий индекс ${T}.3)`, staged.trim() === "", staged);
+
+  const g1 = commit();
+  check(`гейт: строка проверки задана, прогона нет - commit deny с volna-verify run ${T}.11)`,
+    decision(g1).permissionDecision === "deny" && reason(g1).includes("volna-verify run"), g1.out || "(вывод hook пуст)");
+
+  const v = verify("run");
+  check(`volna-verify run в настоящем репозитории проходит с кодом 0 ${T}.12)`, v.status === 0, (v.stdout || "") + (v.stderr || ""));
+  const g2 = commit();
+  check(`гейт: прошедший прогон на текущем дереве - commit пропущен ${T}.12)`,
+    decision(g2).permissionDecision !== "deny", g2.out);
+  writeFileSync(join(repo, "a.txt"), "три\n", "utf8");
+  const g3 = commit();
+  check(`гейт: правка после прогона - commit deny, дерево изменилось ${T}.12)`,
+    decision(g3).permissionDecision === "deny" && /изменилось/.test(reason(g3)), g3.out || "(вывод hook пуст)");
+
+  projectWith("| проверка перед доставкой | `node -e \"setTimeout(()=>require('fs').writeFileSync('late.txt','x'),3000)\"` |\n");
+  const slow = spawnSync(process.execPath, [resolve(volnaRoot, "bin", "volna-verify.mjs"), "run"],
+    { cwd: repo, encoding: "utf8", timeout: 30000, env: { ...process.env, VOLNA_VERIFY_TIMEOUT_MS: "1000" } });
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3500);
+  check(`таймаут проверки гасит дерево процессов: поздняя запись не появляется ${T}.23)`,
+    slow.status === 1 && !existsSync(join(repo, "late.txt")), `код ${slow.status}, late.txt ${existsSync(join(repo, "late.txt"))}`);
+
+  projectWith("");
+  const g4 = commit();
+  check(`гейт: строки проверки нет - отказа по проверке нет ${T}.13)`,
+    !/volna-verify/.test(g4.out), g4.out);
+
+  const tpl = readFileSync(join(volnaRoot, "skills", "volna-flow", "templates", "project.template.md"), "utf8");
+  const stageText = (s) => readFileSync(join(volnaRoot, "skills", "volna-flow", "stages", `${s}.md`), "utf8");
+  check(`шаблон проекта содержит строку «проверка перед доставкой» ${T}.14)`, /^\| проверка перед доставкой \|/m.test(tpl));
+  check(`unit-tests.md и deliver.md называют volna-verify run ${T}.14)`,
+    stageText("unit-tests").includes("volna-verify run") && stageText("deliver").includes("volna-verify run"));
+}
+
 console.log(failures === 0 ? "\nВСЕ ПРОВЕРКИ ПРОЙДЕНЫ" : `\nПРОВАЛОВ: ${failures}`);
 process.exit(failures === 0 ? 0 : 1);

@@ -38,6 +38,7 @@
 | линт документации репозитория | `node bin/volna-doc.mjs lint` |
 | замер стоимости компонентов | `claude plugin details volna@volna` |
 | замер расхода живой задачи по этапам | `node bin/volna-cost.mjs <задача>` |
+| проверка перед доставкой | `node bin/test-all.mjs` |
 
 Сборки нет: плагин — это markdown и Node без зависимостей.
 

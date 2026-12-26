@@ -26,10 +26,12 @@ node bin/test-volna-task.mjs     # дерево задач: заведение �
 node bin/test-volna-tracker.mjs  # общий CLI трекера: шлюзы на подставных клиентах
 node bin/test-volna-tt.mjs       # шлюз task-tracker на подставном fetch, без сети
 node bin/test-volna-cost.mjs     # замер расхода задачи на подставных логах сессий, без ФС
+node bin/test-volna-verify.mjs   # гейт-команда проверки, ФС в памяти
+node bin/test-all.mjs            # все наборы и линт - проверка перед доставкой
 claude plugin validate .         # манифесты перед публикацией
 ```
 
-Все десять наборов — собственный харнес `check(имя, условие, деталь)`: печатают строки `OK`/`FAIL`, в конце `ВСЕ ПРОВЕРКИ ПРОЙДЕНЫ` и выход 1 при провале. **Фильтра по имени нет** — прогоняется весь файл целиком; отладка одной проверки делается временной правкой файла, а не флагом. `test-hooks.mjs` принимает первым аргументом корень «Волны» (обычно `.`) и порождает `.volna` в `%TEMP%/claude/volna-hooks-test`.
+Наборы — собственный харнес `check(имя, условие, деталь)`: печатают строки `OK`/`FAIL`, в конце `ВСЕ ПРОВЕРКИ ПРОЙДЕНЫ` и выход 1 при провале. **Фильтра по имени нет** — прогоняется весь файл целиком; отладка одной проверки делается временной правкой файла, а не флагом. `test-hooks.mjs` принимает первым аргументом корень «Волны» (обычно `.`) и порождает `.volna` в `%TEMP%/claude/volna-hooks-test`.
 
 Линтера и форматтера нет.
 
@@ -45,7 +47,7 @@ claude plugin validate .         # манифесты перед публика�
 
 **1. Инструкции для модели.** `skills/volna-flow/SKILL.md` — карта 13 этапов и правила автопрохода; `skills/volna-flow/stages/<этап>.md` — детали одного этапа (открывается только тот, который начинается); `skills/volna-flow/trackers/<этап>.md` — команды `volna-tracker`, `trackers/<трекер>/<этап>.md` — что в них не легло (список — таблица общего файла); проект без трекера их не читает; `commands/<имя>.md` — точка входа человека, frontmatter с `description` и `argument-hint`.
 
-**2. Hooks** (`hooks/hooks.json`): `session-start.mjs`, `preamble.mjs` (шапка на каждое сообщение), `gate.mjs` (блокирует `git commit` без записи журнала и `git push` вне `deliver`), `stamp-guard.mjs` (`PostToolUse` на правку файла и на команду Bash/PowerShell: метка секции журнала, ушедшая вперёд часов, называется в том же ходе). Всё общее — в `hooks/lib/volna-state.mjs`: поиск `.volna`, парсер frontmatter, чтение `state.json` и журнала, список `STAGES`.
+**2. Hooks** (`hooks/hooks.json`): `session-start.mjs`, `preamble.mjs` (шапка на каждое сообщение), `gate.mjs` (блокирует `git commit` без записи журнала или проверки `lib/verify.mjs`, `git push` вне `deliver`), `stamp-guard.mjs` (`PostToolUse` на правку файла и на команду Bash/PowerShell: метка секции журнала, ушедшая вперёд часов, называется в том же ходе). Всё общее — в `hooks/lib/volna-state.mjs`: поиск `.volna`, парсер frontmatter, чтение `state.json` и журнала, список `STAGES`.
 
 **3. CLI без сети в тестах.** `bin/volna-tfs.mjs`, `bin/volna-jira.mjs` и `bin/volna-tt.mjs` — обёртки над `lib/tfs-client.mjs` / `lib/jira-client.mjs` / `lib/tt-client.mjs`, `bin/volna-tracker.mjs` — общий глагол над ними, шлюз по строке `трекер`; `bin/volna-wiki.mjs` — над `lib/wiki*.mjs`. `bin/volna-task.mjs` — дерево задач (`add`, `start`/`next`, `done`, `list`, `migrate`; что делает каждая — в шапке файла), разбор журнала берёт из `hooks/lib/volna-state.mjs`; `done` отказывает при открытых детях. `bin/volna-cost.mjs <задача>` — расход токенов задачи по этапам из логов сессий Claude Code. Все семь экспортируют `run(argv, deps)`, куда тест подставляет клиента, `fetch`, чтение и запись файлов, `log`/`err` — поэтому проверки идут без сети и без ФС. `lib/env.mjs` читает `.env` (уже заданная переменная окружения важнее файла).
 
